@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-11-28-a';
+const BUILD = 'sheet-2026-11-30-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1807,7 +1807,7 @@ document.addEventListener('visibilitychange', keepAwake); document.addEventListe
 /* ───────────── licence: free trial + unlock code (signed, checked offline) + owner tools ─────────────
    The lock is OFF until the owner's public key is put in LIC.PUB. A code is signed with the owner's private key (kept only in the owner's
    browser); the app checks the signature with the public key, so codes cannot be made without that private key. */
-const LIC = { PUB: 'BF5oY9GVsSreYWetnnNvmCjx4HvUNbMEKbuyBtC4hrlUcHRBT2Udq0uXGvSUJWqGiaFy0llFuaxbnLVs3y2ZdL0', TRIAL_DAYS: 14, GRACE: 0, AWAY: 30 * 60000, CONTACT: 'ขอรหัสปลดล็อกได้จากผู้พัฒนาแอปทาง LINE', K: 'sheet:lic', OWNER: 'sheet:ownerkey', ISSUED: 'sheet:issued' };
+const LIC = { PUB: 'BF5oY9GVsSreYWetnnNvmCjx4HvUNbMEKbuyBtC4hrlUcHRBT2Udq0uXGvSUJWqGiaFy0llFuaxbnLVs3y2ZdL0', TRIAL_DAYS: 30, GRACE: 0, AWAY: 30 * 60000, CONTACT: 'ขอรหัสปลดล็อกได้จากผู้พัฒนาแอปทาง LINE', K: 'sheet:lic', OWNER: 'sheet:ownerkey', ISSUED: 'sheet:issued' };
 const b64u = {
   enc: u => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
   dec: t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - t.length % 4) % 4)), c => c.charCodeAt(0)),
@@ -2101,7 +2101,7 @@ function openOwner(onclose) {
       else if (a === 'imp') { const t = $('#ownImp', s.el).value.trim(); const o = JSON.parse(t); if (!o.priv || !o.pub) throw new Error('x'); localStorage.setItem(LIC.OWNER, JSON.stringify(o)); await ownerCheck(); paint(); licCheck(true); }
       else if (a === 'asclient') { localStorage.setItem('sheet:ownerOff', '1'); await ownerCheck(); paint(); licCheck(false); toast('ตอนนี้ทดลองเป็นลูกค้า'); }
       else if (a === 'asowner') { localStorage.removeItem('sheet:ownerOff'); await ownerCheck(); paint(); licCheck(true); toast('กลับเป็นเจ้าของแล้ว'); }
-      else if (a === 'resettrial') { licPut({}); licCheck(true); toast('เริ่มทดลอง 14 วันใหม่'); }
+      else if (a === 'resettrial') { licPut({}); licCheck(true); toast(`เริ่มทดลอง ${LIC.TRIAL_DAYS} วันใหม่`); }
       else if (a === 'fakeend') { licPut({ start: dayNum() - LIC.TRIAL_DAYS - 1 }); s.close(); licCheck(true); } // the lock screen covers everything; tap its logo 7 times to come back to this menu
       else if (a === 'cpub') copyText(ownerGet().pub);
       else if (a === 'bak') copyText(JSON.stringify(ownerGet()));
