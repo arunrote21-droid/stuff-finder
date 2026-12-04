@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-11-30-a';
+const BUILD = 'sheet-2026-12-05-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1886,7 +1886,7 @@ function plansHTML(sel) {
     return `<button class="plan${i === sel ? ' on' : ''}${p.badge ? ' hot' : ''}" data-p="${i}"><span class="rd"></span>${p.badge ? `<span class="bdg">${p.badge}</span>` : ''}
       <div class="pl"><b>${p.name}</b>${f.pct ? `<span class="sv">ประหยัด ${f.pct}%</span>` : `<span class="tg">${p.tag || ''}</span>`}</div>
       <div class="pr">${f.pct ? `<s>${f.full}</s>` : ''}<strong>${p.price}</strong><em>บาท</em></div>
-      <div class="pm">${f.pct ? `เฉลี่ยเดือนละ <b>${f.mo} บาท</b> · วันละ ${f.day} บาท` : `เดือนละ <b>${f.mo} บาท</b> · วันละ ${f.day} บาท`}</div></button>`; }).join('')}</div>`;
+      <div class="pm">${f.pct ? `เฉลี่ยเดือนละ <b>${f.mo} บาท</b>` : `เดือนละ <b>${f.mo} บาท</b>`}</div></button>`; }).join('')}</div>`;
 }
 function licPage(pfx, collapsed) {
   const code = `<textarea id="${pfx}c" rows="3" placeholder="วางรหัสปลดล็อกที่นี่" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><div id="${pfx}m" class="licm"></div>
