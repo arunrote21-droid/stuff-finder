@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-06-a';
+const BUILD = 'sheet-2026-12-06-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -899,11 +899,15 @@ function pickSong(line, idx, current) { // search the whole library and choose t
     const paint = () => {
       const terms = wishNorm($('#pq', s.el).value).split(/\s+/).filter(Boolean);
       const list = idx.filter(it => terms.every(t => it.n.includes(t))).sort((x, y) => (+!x.n.startsWith(terms[0] || '')) - (+!y.n.startsWith(terms[0] || '')) || x.n.length - y.n.length).slice(0, 40);
-      $('#pres', s.el).innerHTML = list.length ? list.map(it => `<div class="lr pk" data-id="${it.s.id}"><div class="lm"><b>${hl(it.s.name, terms)}</b><small>${it.s.n} หน้า${current && current.id === it.s.id ? ' · เลือกอยู่' : ''}</small></div></div>`).join('') : '<p class="sub">ไม่พบเพลงที่ตรงกัน ลองพิมพ์คำสั้น ๆ</p>';
+      const mine = ++paintNo;
+      $('#pres', s.el).innerHTML = list.length ? list.map(it => `<div class="lr pk" data-id="${it.s.id}"><button type="button" class="pkth" data-big="${it.s.id}" aria-label="ดูภาพใหญ่"><img alt=""><i>🔍</i></button><div class="lm"><b>${hl(it.s.name, terms)}</b><small>${it.s.n} หน้า${current && current.id === it.s.id ? ' · เลือกอยู่' : ''} · แตะรูปเพื่อดูภาพใหญ่</small></div></div>`).join('') : '<p class="sub">ไม่พบเพลงที่ตรงกัน ลองพิมพ์คำสั้น ๆ</p>';
+      (async () => { for (const row of s.el.querySelectorAll('#pres .pk')) { if (mine !== paintNo || !s.el.isConnected) return; try { const u = await makeThumb(row.dataset.id); const im = row.querySelector('.pkth img'); if (u && im && row.isConnected) { im.src = u; im.classList.add('on'); } } catch { /* no picture for this one */ } } })();
     };
+    let paintNo = 0;
     let tm = 0; $('#pq', s.el).addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(paint, 150); }); $('#pqx', s.el).onclick = () => { const i = $('#pq', s.el); i.value = ''; i.focus(); paint(); }; paint();
     s.el.addEventListener('click', e => {
       const r = e.target.closest('[data-r]'); if (r) { const v = r.dataset.r === 'skip' ? null : undefined; res(v); s.close(); return; }
+      const big = e.target.closest('[data-big]'); if (big) { const x = S.songs.get(big.dataset.big); if (x) previewSong(x); return; }
       const p = e.target.closest('.pk'); if (p) { const song = S.songs.get(p.dataset.id); res(song); s.close(); }
     });
   });

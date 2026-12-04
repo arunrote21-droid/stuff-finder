@@ -669,3 +669,10 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 .oact{display:flex;flex-direction:column;gap:6px;flex:none}.oact .btn{white-space:nowrap}
 .ochip{display:inline-block;margin-top:4px;padding:2px 10px;border-radius:999px;font-size:.75rem;font-weight:700}
 .ochip.ok{background:rgba(52,211,153,.16);color:var(--ac)}.ochip.soon{background:rgba(251,191,36,.18);color:#fcd34d}.ochip.end{background:rgba(248,113,113,.16);color:#fca5a5}
+
+/* song picker shows the first page so the right version can be chosen */
+.lr.pk{gap:12px;padding:8px 6px}
+.pkth{position:relative;flex:none;width:76px;height:102px;border:1px solid var(--line);border-radius:8px;background:#f7f3e9;overflow:hidden;padding:0;cursor:pointer}
+.pkth img{width:100%;height:100%;object-fit:cover;object-position:top;opacity:0;transition:opacity .2s;display:block}.pkth img.on{opacity:1}
+.pkth i{position:absolute;right:3px;bottom:3px;font-style:normal;font-size:.7rem;background:rgba(0,0,0,.55);border-radius:6px;padding:1px 4px}
+.lr.pk .lm b{white-space:normal}
