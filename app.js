@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-08-a';
+const BUILD = 'sheet-2026-12-09-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1010,15 +1010,48 @@ async function pageFile(song, i, marks) { // one page as a picture to send; with
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9)); c.width = c.height = 0; gc.width = gc.height = 0; return out ? new File([out], name, { type: 'image/jpeg' }) : null;
 }
+async function buildShareZip(songs, title, withSet, marks) { // one ZIP file: a folder per song, the set order, and (when asked) the drawings, crops and key/tempo, so another โน้ตเนตร opens it as it was
+  const chunks = []; let err = null; const zip = new fflate.Zip((e, c) => { if (e) err = e; else chunks.push(c); });
+  const add = (name, bytes) => { const f = new fflate.ZipPassThrough(name); zip.add(f); f.push(bytes, true); }, used = new Set(), names = new Map();
+  let k = 0;
+  for (const song of songs) {
+    let folder = safeFile(song.name) || 'เพลง'; while (used.has(folder.toLowerCase())) folder += '_'; used.add(folder.toLowerCase()); names.set(song.id, folder);
+    for (let p = 0; p < song.n; p++) { const blob = await DB.page(song.id, p); if (blob) add(`${folder}/${String(p + 1).padStart(3, '0')}.jpg`, new Uint8Array(await blob.arrayBuffer())); if (++k % 4 === 0) await sleep(0); }
+  }
+  if (withSet) add('_ชุดเล่น.json', new TextEncoder().encode(JSON.stringify([{ name: title, songs: songs.map(x => names.get(x.id)) }])));
+  if (marks) {
+    try {
+      const items = [], ids = new Set(songs.map(x => x.id));
+      for (const [key, v] of await TH.prefix('ann:')) { const [, id, pg] = key.split(':'); if (ids.has(id) && v && v.strokes && v.strokes.length) items.push({ song: names.get(id), page: +pg, strokes: v.strokes }); }
+      for (const x of songs) if (x.key || x.bpm) items.push({ song: names.get(x.id), page: 0, meta: { key: x.key || '', bpm: x.bpm || 0 } });
+      for (const [key, v] of await TH.prefix('crop:')) { const [, id, pg] = key.split(':'); if (ids.has(id) && v && v.x1 > v.x0) items.push({ song: names.get(id), page: +pg, crop: v }); }
+      if (items.length) add('_รอยแก้ไข.json', new TextEncoder().encode(JSON.stringify(items)));
+    } catch { /* drawings are optional */ }
+  }
+  zip.end(); if (err) throw err;
+  return new File([new Blob(chunks, { type: 'application/zip' })], `${safeFile(title) || 'โน้ต'}.zip`, { type: 'application/zip' });
+}
 async function shareScores(wholeSet, rec) { // prepare the pictures, then one button gives the share sheet a fresh tap (iOS needs that)
   const songs = rec ? rec.songs.map(i => S.songs.get(i)).filter(Boolean) : wholeSet ? setItems().songs : [curSong()].filter(Boolean); if (!songs.length) { toast('ยังไม่มีเพลงให้ส่ง'); return; }
   const marks = shareMarksOn(), total = songs.reduce((a, x) => a + x.n, 0), files = []; let n = 0;
   try { for (const x of songs) for (let i = 0; i < x.n; i++) { const f = await pageFile(x, i, marks); if (f) files.push(f); n++; if (total > 3 && n % 2 === 0) toast(`กำลังเตรียมรูป ${n}/${total}…`); } } catch (err) { toast('เตรียมรูปไม่สำเร็จ: ' + (err.message || err)); return; }
   if (!files.length) { toast('ไม่พบรูปโน้ต'); return; }
-  const PER = 10, batches = []; for (let i = 0; i < files.length; i += PER) batches.push(files.slice(i, i + PER));
-  const s = sheet(`<h3>พร้อมส่งแล้ว</h3><p class="sub">${files.length} รูป · ${songs.length} เพลง · ${marks ? 'รวมรอยที่เขียนไว้' : 'ต้นฉบับสะอาด'}</p><div class="shb">${batches.map((b, i) => `<button class="btn ${i ? 'o' : ''}" data-b="${i}">${batches.length > 1 ? `ส่งรูปที่ ${i * PER + 1}–${i * PER + b.length}` : 'ส่งรูป'}</button>`).join('')}</div>${batches.length > 1 ? '<p class="sub">ส่งทีละกลุ่มเพื่อไม่ให้เครื่องค้าง กดกลุ่มถัดไปหลังส่งเสร็จ</p>' : ''}<div class="row2"><button class="btn o" data-x="1">ปิด</button></div>`);
+  let zipFile = null; const PER = 10, batches = []; for (let i = 0; i < files.length; i += PER) batches.push(files.slice(i, i + PER));
+  const title = rec ? rec.name : wholeSet ? (activeSet() ? activeSet().name : 'คิวเล่น') : songs[0].name, mb = files.reduce((q, f) => q + f.size, 0) / 1048576;
+  const s = sheet(`<h3>พร้อมส่งแล้ว</h3><p class="sub">${files.length} รูป · ${songs.length} เพลง · ${marks ? 'รวมรอยที่เขียนไว้' : 'ต้นฉบับสะอาด'}</p>
+    <button class="btn" data-all="1" style="width:100%">ส่งทั้งหมดทีเดียว (${files.length} รูป)</button>
+    <p class="sub" style="margin:4px 0 10px">ถ้าแอปปลายทางรับรูปได้จำกัด (เช่น LINE) หรือเครื่องช้า ให้ส่งเป็นกลุ่มด้านล่างแทน</p>
+    <div id="zbox"><button class="btn o" data-zipprep="1" style="width:100%">ส่งเป็นไฟล์ ZIP ไฟล์เดียว</button><p class="sub" style="margin:4px 0 10px">ผู้รับที่ใช้โน้ตเนตรเปิดนำเข้าได้เลย ได้ครบทั้งชุด${marks ? ' พร้อมรอยที่เขียน' : ''}</p></div>
+    ${batches.length > 1 ? `<p class="sub" style="margin:0 0 6px"><b>หรือส่งทีละกลุ่ม</b> (${PER} รูปต่อกลุ่ม)</p>` : ''}
+    <div class="shb">${batches.length < 2 ? '' : batches.map((b, i) => `<button class="btn o" data-b="${i}">${batches.length > 1 ? `ส่งรูปที่ ${i * PER + 1}–${i * PER + b.length}` : 'ส่งรูป'}</button>`).join('')}</div><div class="row2"><button class="btn o" data-x="1">ปิด</button></div>`);
   s.el.addEventListener('click', async e => {
     if (e.target.closest('[data-x]')) { s.close(); return; }
+    const all = e.target.closest('[data-all]');
+    if (all) { try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files }); logEv(`ส่งรูปโน้ตทั้งหมด ${files.length} รูป`); all.textContent = '✓ ส่งทั้งหมดแล้ว'; } else toast('เครื่องนี้ส่งรูปจำนวนนี้ทีเดียวไม่ได้ ลองส่งเป็นกลุ่ม หรือ ZIP'); } catch (err) { if (!err || err.name !== 'AbortError') toast('ส่งไม่สำเร็จ ลองส่งเป็นกลุ่ม หรือ ZIP แทน'); } return; }
+    const zp = e.target.closest('[data-zipprep]');
+    if (zp) { zp.disabled = true; zp.textContent = 'กำลังรวมไฟล์ ZIP…'; try { zipFile = await buildShareZip(songs, title, !!(rec || wholeSet), marks); $('#zbox', s.el).innerHTML = `<button class="btn" data-zipsend="1" style="width:100%">ส่งไฟล์ ZIP (${zipFile.size >= 1048576 ? (zipFile.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(zipFile.size / 1024)) + ' KB'})</button><p class="sub" style="margin:4px 0 10px">${esc(zipFile.name)} · พร้อมแล้ว แตะอีกครั้งเพื่อเลือกปลายทาง</p>`; } catch (err) { zp.disabled = false; zp.textContent = 'ส่งเป็นไฟล์ ZIP ไฟล์เดียว'; toast('รวมไฟล์ไม่สำเร็จ: ' + (err.message || err)); } return; }
+    const zs = e.target.closest('[data-zipsend]');
+    if (zs && zipFile) { try { if (navigator.canShare && navigator.canShare({ files: [zipFile] })) { await navigator.share({ files: [zipFile] }); logEv(`ส่ง ZIP ${zipFile.name}`); zs.textContent = '✓ ส่งไฟล์ ZIP แล้ว'; } else toast('เครื่องนี้ส่งไฟล์ ZIP ผ่านหน้าต่างแชร์ไม่ได้'); } catch (err) { if (!err || err.name !== 'AbortError') toast('ส่งไม่สำเร็จ ลองอีกครั้ง'); } return; }
     const b = e.target.closest('[data-b]'); if (!b) return; const batch = batches[+b.dataset.b];
     try { if (navigator.canShare && navigator.canShare({ files: batch })) { await navigator.share({ files: batch }); logEv(`ส่งรูปโน้ต ${batch.length} รูป`); b.classList.add('o'); b.textContent = '✓ ' + b.textContent; } else toast('เครื่องนี้ส่งรูปจากแอปไม่ได้'); }
     catch (err) { if (!err || err.name !== 'AbortError') toast('ส่งไม่สำเร็จ ลองอีกครั้ง'); }
@@ -2238,6 +2271,6 @@ function openOwner(onclose) {
   wishLoad(); aliasLoad();
   applyTop(); loadState(); renderAll(); chromeArm(); ownerCheck().then(() => { licCheck(true); licSync().then(r => { if (r) licCheck(true); }); setTimeout(maybeWelcome, 700); }); { let away = 0; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') away = Date.now(); else if (away && Date.now() - away > LIC.AWAY) { away = 0; licCheck(true); licSync().then(r => { if (r) licCheck(true); }); } else licCheck(false); }); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__sheet = { S, DB, CROP, inkBox, ANN, play, showPage, lic: { ownerCreate, ownerIssue, licStatus, licRedeem, dayNum, devId, b32dec, b32enc, apiCall, licSync, openUsers } };
+  window.__sheet = { S, DB, CROP, inkBox, ANN, play, showPage, shareScores, lic: { ownerCreate, ownerIssue, licStatus, licRedeem, dayNum, devId, b32dec, b32enc, apiCall, licSync, openUsers } };
 })();
 })();
