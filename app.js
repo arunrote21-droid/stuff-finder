@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-10-a';
+const BUILD = 'sheet-2026-12-10-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -606,15 +606,32 @@ function openSplitImport(list) {
     const missing = groups.filter(g => !g.name.trim()).length;
     $('#spsub', s.el).innerHTML = `${groups.length} เพลง${missing ? ` · <b class="spy">ยังไม่ได้ตั้งชื่อ ${missing}</b>` : ' · ตั้งชื่อครบแล้ว'} · กด “รวมกับรูปก่อนหน้า” ถ้ารูปนั้นเป็นหน้าถัดไปของเพลงข้างบน`;
     $('#splist', s.el).innerHTML = groups.map((g, i) => `<div class="spr${g.name.trim() ? '' : ' no'}" data-i="${i}"><span class="spn">${i + 1}</span>
-      <div class="spth">${g.files.map((f, k) => `<span class="spt"><img src="${urlOf(f)}" alt="">${k ? `<button type="button" class="spx" data-un="${i}:${k}" aria-label="แยกหน้านี้ออก">✕</button>` : ''}</span>`).join('')}</div>
+      <div class="spth">${g.files.map((f, k) => `<span class="spt" data-view="${i}:${k}"><img src="${urlOf(f)}" alt="">${k ? `<button type="button" class="spx" data-un="${i}:${k}" aria-label="แยกหน้านี้ออก">✕</button>` : ''}</span>`).join('')}</div>
       <div class="spf"><input class="field" data-nm="${i}" value="${esc(g.name)}" placeholder="${esc(g.auto)} (ตั้งชื่อเพลง)" maxlength="80" autocomplete="off"><small>${g.files.length > 1 ? g.files.length + ' หน้า' : '1 หน้า'}${i ? ` · <button type="button" class="splink" data-mg="${i}">รวมกับรูปก่อนหน้า</button>` : ''}</small></div></div>`).join('');
   };
   paint();
   s.el.addEventListener('input', e => { const i = e.target.dataset && e.target.dataset.nm; if (i == null) return; groups[+i].name = e.target.value; const row = e.target.closest('.spr'); row.classList.toggle('no', !e.target.value.trim()); const missing = groups.filter(g => !g.name.trim()).length; $('#spsub', s.el).innerHTML = `${groups.length} เพลง${missing ? ` · <b class="spy">ยังไม่ได้ตั้งชื่อ ${missing}</b>` : ' · ตั้งชื่อครบแล้ว'} · กด “รวมกับรูปก่อนหน้า” ถ้ารูปนั้นเป็นหน้าถัดไปของเพลงข้างบน`; });
   s.el.addEventListener('click', e => {
     const mg = e.target.closest('[data-mg]'); if (mg) { const i = +mg.dataset.mg; groups[i - 1].files.push(...groups[i].files); groups.splice(i, 1); paint(); return; }
+    const vw = e.target.closest('[data-view]'); if (vw && !e.target.closest('[data-un]')) { const [i, k] = vw.dataset.view.split(':').map(Number); viewBig(i, k); return; }
     const un = e.target.closest('[data-un]'); if (un) { const [i, k] = un.dataset.un.split(':').map(Number); const f = groups[i].files.splice(k, 1)[0]; groups.splice(i + 1, 0, { files: [f], name: GENERIC_NAME.test(noExt(f.name)) ? '' : nfc(noExt(f.name)), auto: nfc(noExt(f.name)) }); paint(); return; }
   });
+  function viewBig(i0, k0) { // the picture full size, with the name box right there, so you can read the title and type it
+    let i = i0, k = k0, zoom = false;
+    const o = document.createElement('div'); o.className = 'vlb spv';
+    o.innerHTML = `<div class="spvt"><input class="field" id="spvn" autocomplete="off" maxlength="80"><button type="button" class="spvx" aria-label="ปิด">✕</button></div><div class="spvb" id="spvb"><img id="spvi" alt=""></div><div class="spvn"><button type="button" class="btn o" data-v="prev">‹ เพลงก่อนหน้า</button><span id="spvc"></span><button type="button" class="btn o" id="spvpg" data-v="pg" hidden>หน้า ›</button><button type="button" class="btn o" data-v="next">เพลงถัดไป ›</button></div>`;
+    document.body.append(o);
+    const show = () => { const g = groups[i]; k = Math.min(k, g.files.length - 1); $('#spvi', o).src = urlOf(g.files[k]); $('#spvn', o).value = g.name; $('#spvn', o).placeholder = g.auto + ' (ตั้งชื่อเพลง)';
+      $('#spvc', o).textContent = `เพลงที่ ${i + 1}/${groups.length}${g.files.length > 1 ? ` · หน้า ${k + 1}/${g.files.length}` : ''}`; $('#spvi', o).classList.toggle('z', zoom); $('#spvpg', o).hidden = g.files.length < 2; $('#spvb', o).scrollTo(0, 0); };
+    const close = () => { o.remove(); };
+    o.addEventListener('click', e => {
+      if (e.target.closest('.spvx')) { close(); return; }
+      const v = e.target.closest('[data-v]'); if (v) { if (v.dataset.v === 'pg') { k = (k + 1) % groups[i].files.length; zoom = false; show(); return; } if (v.dataset.v === 'next' && i < groups.length - 1) { i++; k = 0; } else if (v.dataset.v === 'prev' && i > 0) { i--; k = 0; } zoom = false; show(); return; }
+      if (e.target.id === 'spvi') { zoom = !zoom; $('#spvi', o).classList.toggle('z', zoom); return; }
+    });
+    o.addEventListener('input', e => { if (e.target.id !== 'spvn') return; groups[i].name = e.target.value; const inp = s.el.querySelector(`[data-nm="${i}"]`); if (inp) { inp.value = e.target.value; inp.dispatchEvent(new Event('input', { bubbles: true })); } });
+    show();
+  }
   $('#spcancel', s.el).onclick = () => s.close();
   $('#spgo', s.el).onclick = async () => {
     const miss = groups.filter(g => !g.name.trim());

@@ -701,3 +701,11 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 .spf{flex:1;min-width:0}.spf .field{width:100%}.spf small{display:block;color:var(--mut);font-size:.78rem;margin-top:4px}
 .splink{background:none;border:0;color:var(--ac);font:inherit;font-size:.78rem;text-decoration:underline;text-underline-offset:3px;padding:0;cursor:pointer}
 .spy{color:#fcd34d}
+
+/* big view inside the naming list */
+.spt{cursor:zoom-in}.spt::after{content:"🔍";position:absolute;right:2px;bottom:2px;font-size:.62rem;background:rgba(0,0,0,.55);border-radius:6px;padding:1px 3px}
+.vlb.spv{flex-direction:column;align-items:stretch;justify-content:flex-start;padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));gap:8px;z-index:600}
+.spvt{display:flex;gap:8px;align-items:center}.spvt .field{flex:1;height:46px;font-size:1.05rem}.spvx{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:1.2rem;cursor:pointer}
+.spvb{flex:1;min-height:0;overflow:auto;background:#fff;border-radius:12px;-webkit-overflow-scrolling:touch}
+.spvb img{display:block;width:100%;height:auto;cursor:zoom-in}.spvb img.z{width:260%;max-width:none;cursor:zoom-out}
+.spvn{display:flex;gap:8px;align-items:center;justify-content:space-between}.spvn .btn{flex:none;height:44px;padding:0 14px}.spvn span{color:#cfe;font-size:.82rem;text-align:center}
