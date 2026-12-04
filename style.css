@@ -676,3 +676,16 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 .pkth img{width:100%;height:100%;object-fit:cover;object-position:top;opacity:0;transition:opacity .2s;display:block}.pkth img.on{opacity:1}
 .pkth i{position:absolute;right:3px;bottom:3px;font-style:normal;font-size:.7rem;background:rgba(0,0,0,.55);border-radius:6px;padding:1px 4px}
 .lr.pk .lm b{white-space:normal}
+
+/* list-paste: how sure each match is */
+.lr{border-radius:12px;margin-bottom:6px;border:1.5px solid transparent;border-bottom-width:1.5px;padding:8px 10px}
+.lr.ok{background:rgba(52,211,153,.07);border-color:rgba(52,211,153,.28)}
+.lr.check{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.7)}.lr.check .ln{background:#fbbf24;color:#2b1d00}
+.lr.miss{background:rgba(248,113,113,.16);border-color:rgba(248,113,113,.75)}.lr.miss .ln{background:#ef4444;color:#fff}.lr.miss .lm b{color:#fecaca}
+.lr.skip{opacity:.55}
+.lr.flash{animation:lrf 1.2s ease-out 1}@keyframes lrf{0%{box-shadow:0 0 0 0 rgba(255,255,255,.8)}100%{box-shadow:0 0 0 12px rgba(255,255,255,0)}}
+.lr .lg{font-style:normal;font-weight:700}.lr.ok .lg{color:var(--ac)}.lr.check .lg{color:#fcd34d}.lr.miss .lg{color:#fca5a5}
+.lr.check .lsw{background:#fbbf24;color:#2b1d00}.lr.miss .lsw{background:#ef4444;color:#fff}
+.lr .lm small{white-space:normal}
+.lsum{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}.lsum button{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:999px;background:var(--s2);color:var(--ink);font:inherit;font-weight:700;font-size:.82rem;padding:7px 8px;cursor:pointer;white-space:nowrap}
+.lsum .ok{border-color:rgba(52,211,153,.5);color:var(--ac)}.lsum .check:not(:disabled){background:rgba(251,191,36,.2);border-color:#fbbf24;color:#fde68a}.lsum .miss:not(:disabled){background:rgba(248,113,113,.22);border-color:#f87171;color:#fecaca}.lsum button:disabled{opacity:.4}

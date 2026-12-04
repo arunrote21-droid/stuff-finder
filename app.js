@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-06-b';
+const BUILD = 'sheet-2026-12-07-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -916,19 +916,32 @@ function openListPaste(initial) {
   const s = sheet(`<h3>พิมพ์รายการเพลง</h3><p class="sub">บรรทัดละเพลง พิมพ์เองหรือวางที่คัดลอกมา (ตัดเลขลำดับให้เอง)</p>
     <textarea class="field" id="lt" rows="6" placeholder="แค่มี&#10;รักนานๆ&#10;หากันจนเจอ" style="width:100%;resize:vertical"></textarea>
     <div class="row2"><button class="btn o sm" id="ltpaste">วางจากที่คัดลอก</button><button class="btn o sm" id="ltclear">ล้างทั้งหมด</button></div>
-    <div id="lres" class="lres"></div>
+    <div id="lsum" class="lsum"></div><div id="lres" class="lres"></div>
     <label class="lw"><input type="checkbox" id="ltwish" checked> จดเพลงที่หาไม่เจอไว้ใน “เพลงที่ยังไม่มีโน้ต”</label>
     <div class="row2"><button class="btn" id="ltgo" disabled>สร้างชุด</button></div>`);
   const idx = [...S.songs.values()].map(x => { const n = wishNorm(x.name); return { s: x, n, c: compact(n) }; }); let rows = [], title = '', tm = 0, secs = 1;
   const fin = r => (r.skip ? null : r.sel || r.c[0] || null);
   const rowTags = r => (r.key ? ' · คีย์ ' + esc(r.key) : '') + (r.who ? ' · ' + esc(r.who) : '') + (r.shift ? ' · ' + esc(r.shift) : '') + (r.note ? ' · ' + esc(r.note) : '') + (secs > 1 ? ' · ช่วง ' + r.sec : '');
+  const same = (x, y) => !!x && !!y && compact(wishNorm(x)) === compact(wishNorm(y));
+  const grade = r => { // how sure the match is: ok (green) / check (yellow) / missing (red) / skip (grey)
+    if (r.header || r.skip) return { k: 'skip', t: r.header ? 'ข้อมูลงาน (ข้ามให้)' : 'ข้ามเพลงนี้' };
+    const f = fin(r); if (!f) return { k: 'miss', t: 'ไม่เจอโน้ตในเครื่องนี้' };
+    if (r.sel) return { k: 'ok', t: 'เลือกเอง' };
+    const bare = n => n.replace(/\s+\S$/, ''); // library names often end with a one-letter version tag (เช่น “… ค”): the tag is the version, not a different name
+    const exact = r.c.filter(x => same(x.name, r.full) || same(x.name, r.line) || same(bare(x.name), r.full) || same(bare(x.name), r.line) || same(x.name, bare(r.full)) || same(x.name, bare(r.line)));
+    if (exact.length > 1) return { k: 'check', t: `มี ${exact.length} เวอร์ชัน ตรวจว่าเป็นอันไหน` };
+    if (exact.length === 1 && exact[0].id === f.id) return { k: 'ok', t: 'ตรงชื่อ' };
+    return { k: 'check', t: r.c.length > 1 ? `ชื่อไม่ตรงเป๊ะ (มี ${r.c.length} ตัวเลือก) ตรวจดู` : 'ชื่อไม่ตรงเป๊ะ ตรวจดู' };
+  };
   const paint = () => {
-    const ok = rows.filter(r => fin(r)).length;
-    $('#lres', s.el).innerHTML = rows.map((r, i) => { const f = fin(r);
-      return f ? `<div class="lr"><span class="ln">${i + 1}</span><div class="lm"><b>${esc(f.name)}</b><small>${esc(r.line)}${r.sel ? ' · เลือกเอง' : ''}${rowTags(r)}</small></div><button class="lsw" data-sw="${i}">เปลี่ยน</button><button class="lx" data-rmrow="${i}" aria-label="ลบบรรทัดนี้">✕</button></div>`
-        : `<div class="lr bad"><span class="ln">${i + 1}</span><div class="lm"><b>${esc(r.line)}</b><small>${r.header ? 'ข้อมูลงาน (ข้ามให้)' : r.skip ? 'ข้ามเพลงนี้' : 'ไม่เจอในเครื่องนี้'}${rowTags(r)}</small></div><button class="lsw" data-sw="${i}">ค้นหา</button><button class="lx" data-rmrow="${i}" aria-label="ลบบรรทัดนี้">✕</button></div>`; }).join('');
+    const ok = rows.filter(r => fin(r)).length, cnt = { ok: 0, check: 0, miss: 0 };
+    $('#lres', s.el).innerHTML = rows.map((r, i) => { const f = fin(r), g = grade(r); if (cnt[g.k] != null) cnt[g.k]++;
+      const find = g.k === 'miss' || g.k === 'skip';
+      return `<div class="lr ${g.k}" data-k="${g.k}"><span class="ln">${i + 1}</span><div class="lm"><b>${esc(find ? r.line : f.name)}</b><small>${esc(r.line)}${find ? '' : ' · '}<em class="lg">${g.k === 'miss' ? '✗ ' : g.k === 'check' ? '⚠ ' : g.k === 'ok' ? '✓ ' : ''}${esc(g.t)}</em>${rowTags(r)}</small></div><button class="lsw" data-sw="${i}">${find ? 'ค้นหา' : g.k === 'check' ? 'ตรวจ/เปลี่ยน' : 'เปลี่ยน'}</button><button class="lx" data-rmrow="${i}" aria-label="ลบบรรทัดนี้">✕</button></div>`; }).join('');
+    $('#lsum', s.el).innerHTML = rows.length ? `<button type="button" data-jump="ok" class="ok">✓ ตรงแล้ว ${cnt.ok}</button><button type="button" data-jump="check" class="check"${cnt.check ? '' : ' disabled'}>⚠ ควรตรวจ ${cnt.check}</button><button type="button" data-jump="miss" class="miss"${cnt.miss ? '' : ' disabled'}>✗ ไม่เจอ ${cnt.miss}</button>` : '';
     const go = $('#ltgo', s.el); go.disabled = !ok; go.textContent = ok ? `สร้างชุด (${ok} เพลง${rows.length > ok ? ` · ไม่ใส่ ${rows.length - ok}` : ''})` : 'สร้างชุด';
   };
+  s.el.addEventListener('click', e => { const j = e.target.closest('[data-jump]'); if (!j || j.disabled) return; const box = $('#lres', s.el), t = [...box.querySelectorAll('.lr.' + j.dataset.jump)]; if (!t.length) return; const cur = +(box.dataset.j || -1), n = t.find(x => x.offsetTop > cur) || t[0]; box.dataset.j = n.offsetTop; box.scrollTo({ top: Math.max(0, n.offsetTop - 8), behavior: 'smooth' }); n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 1200); });
   const INFO_RE = /\d{1,2}[.:]\d{2}\s*น|พ\.ย\.|พย\.|ม\.ค\.|ธ\.ค\.|ชม\./;
   const parse = () => {
     const keep = new Map(); rows.forEach(r => { const a = keep.get(r.full) || keep.set(r.full, []).get(r.full); a.push({ sel: r.sel, skip: r.skip && !r.header }); }); // manual choices survive edits to the text
