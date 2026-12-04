@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-09-a';
+const BUILD = 'sheet-2026-12-10-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -565,6 +565,13 @@ function addPagesTo(song) {
   };
   f.click();
 }
+async function importImageGroup(list, nameIn) { // one song from these pictures (in this order); returns the song
+  const q = QUALITY.normal, blobs = []; for (const f of list) blobs.push(await shrink(new Uint8Array(await f.arrayBuffer()), f.name, q));
+  let name = nfc(nameIn || noExt(list[0].name)).trim() || 'ไม่มีชื่อ'; const have = new Set([...S.songs.values()].map(x => nfc(x.name).toLowerCase()));
+  if (have.has(name.toLowerCase())) { let k = 2; while (have.has((name + ' (' + k + ')').toLowerCase())) k++; name += ' (' + k + ')'; }
+  const song = { id: uid(), name, n: blobs.length, created: Date.now(), bytes: blobs.reduce((a, b) => a + b.size, 0) };
+  await DB.putSong(song, blobs); S.songs.set(song.id, song); return song;
+}
 async function quickImport(files) {
   logEv('นำเข้า ' + files.length + ' ไฟล์');
   const isZip = f => /\.zip$/i.test(f.name) || f.type.includes('zip');
@@ -572,17 +579,52 @@ async function quickImport(files) {
     openImport(); const s = S.importSheet; await scanFiles(files, s);
     const go = $('#goImp', s.el); if (go && !go.disabled) go.click(); return;
   }
-  const list = [...files].sort(natCmp), q = QUALITY.normal; let n = 0;
-  toast(`กำลังนำเข้า ${list.length} หน้า…`);
+  const list = [...files].sort(natCmp);
+  if (list.length >= 2) { const how = await askManyPictures(list.length); if (how === 'split') { openSplitImport(list); return; } if (!how) return; }
+  let n = 0; toast(`กำลังนำเข้า ${list.length} หน้า…`);
   try {
-    const blobs = []; for (const f of list) { blobs.push(await shrink(new Uint8Array(await f.arrayBuffer()), f.name, q)); n++; if (list.length > 1) toast(`กำลังนำเข้า ${n}/${list.length} หน้า…`); }
-    let name = nfc(noExt(list[0].name)) || 'ไม่มีชื่อ'; const have = new Set([...S.songs.values()].map(x => nfc(x.name).toLowerCase()));
-    if (have.has(name.toLowerCase())) { let k = 2; while (have.has((name + ' (' + k + ')').toLowerCase())) k++; name += ' (' + k + ')'; }
-    const song = { id: uid(), name, n: blobs.length, created: Date.now(), bytes: blobs.reduce((a, b) => a + b.size, 0) };
-    await DB.putSong(song, blobs); S.songs.set(song.id, song);
+    const song = await importImageGroup(list);
     const was = S.queue.length; addToQueue(song.id, 'next'); if (was) play(S.cur + 1);
-    toast(`นำเข้า “${name}” ${blobs.length} หน้า แล้ว`); navigator.storage?.persist?.();
+    toast(`นำเข้า “${song.name}” ${song.n} หน้า แล้ว`); navigator.storage?.persist?.();
   } catch (err) { toast('นำเข้าไม่สำเร็จ: ' + (err.message || err)); }
+}
+function askManyPictures(n) { // several pictures at once: one song with many pages, or one song per picture?
+  return new Promise(res => {
+    let done = false; const fin = v => { if (done) return; done = true; res(v); };
+    const s = sheet(`<h3>เลือกรูป ${n} รูป</h3><p class="sub">จะนำเข้าแบบไหน</p>
+      <button class="btn" data-h="split" style="width:100%;height:auto;padding:14px;text-align:left"><b style="display:block">แยกเป็นเพลงละ 1 รูป</b><small style="font-weight:400;opacity:.85">ตั้งชื่อแต่ละเพลงได้ และรวมรูปที่เป็นเพลงเดียวกันได้</small></button>
+      <button class="btn o" data-h="one" style="width:100%;height:auto;padding:14px;text-align:left;margin-top:8px"><b style="display:block">รวมเป็นเพลงเดียว (${n} หน้า)</b><small style="font-weight:400;opacity:.85">เหมาะกับโน้ตเพลงเดียวที่ถ่ายมาหลายหน้า</small></button>`, { onclose: () => fin(null) });
+    s.el.addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { fin(b.dataset.h); s.close(); } });
+  });
+}
+const GENERIC_NAME = /^(img|dsc|pxl|image|photo|screenshot|scan|pic|mvimg|whatsapp|line)[ _\-.]?\d|^\d+$/i;
+function openSplitImport(list) {
+  let groups = list.map(f => ({ files: [f], name: GENERIC_NAME.test(noExt(f.name)) ? '' : nfc(noExt(f.name)), auto: nfc(noExt(f.name)), url: null }));
+  const urls = new Map(); const urlOf = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
+  const s = sheet(`<h3>ตั้งชื่อแต่ละเพลง</h3><p class="sub" id="spsub"></p><div id="splist" class="splist"></div><div class="row2"><button class="btn o" id="spcancel">ยกเลิก</button><button class="btn" id="spgo">นำเข้า</button></div>`, { onclose: () => urls.forEach(u => URL.revokeObjectURL(u)) });
+  const paint = () => {
+    const missing = groups.filter(g => !g.name.trim()).length;
+    $('#spsub', s.el).innerHTML = `${groups.length} เพลง${missing ? ` · <b class="spy">ยังไม่ได้ตั้งชื่อ ${missing}</b>` : ' · ตั้งชื่อครบแล้ว'} · กด “รวมกับรูปก่อนหน้า” ถ้ารูปนั้นเป็นหน้าถัดไปของเพลงข้างบน`;
+    $('#splist', s.el).innerHTML = groups.map((g, i) => `<div class="spr${g.name.trim() ? '' : ' no'}" data-i="${i}"><span class="spn">${i + 1}</span>
+      <div class="spth">${g.files.map((f, k) => `<span class="spt"><img src="${urlOf(f)}" alt="">${k ? `<button type="button" class="spx" data-un="${i}:${k}" aria-label="แยกหน้านี้ออก">✕</button>` : ''}</span>`).join('')}</div>
+      <div class="spf"><input class="field" data-nm="${i}" value="${esc(g.name)}" placeholder="${esc(g.auto)} (ตั้งชื่อเพลง)" maxlength="80" autocomplete="off"><small>${g.files.length > 1 ? g.files.length + ' หน้า' : '1 หน้า'}${i ? ` · <button type="button" class="splink" data-mg="${i}">รวมกับรูปก่อนหน้า</button>` : ''}</small></div></div>`).join('');
+  };
+  paint();
+  s.el.addEventListener('input', e => { const i = e.target.dataset && e.target.dataset.nm; if (i == null) return; groups[+i].name = e.target.value; const row = e.target.closest('.spr'); row.classList.toggle('no', !e.target.value.trim()); const missing = groups.filter(g => !g.name.trim()).length; $('#spsub', s.el).innerHTML = `${groups.length} เพลง${missing ? ` · <b class="spy">ยังไม่ได้ตั้งชื่อ ${missing}</b>` : ' · ตั้งชื่อครบแล้ว'} · กด “รวมกับรูปก่อนหน้า” ถ้ารูปนั้นเป็นหน้าถัดไปของเพลงข้างบน`; });
+  s.el.addEventListener('click', e => {
+    const mg = e.target.closest('[data-mg]'); if (mg) { const i = +mg.dataset.mg; groups[i - 1].files.push(...groups[i].files); groups.splice(i, 1); paint(); return; }
+    const un = e.target.closest('[data-un]'); if (un) { const [i, k] = un.dataset.un.split(':').map(Number); const f = groups[i].files.splice(k, 1)[0]; groups.splice(i + 1, 0, { files: [f], name: GENERIC_NAME.test(noExt(f.name)) ? '' : nfc(noExt(f.name)), auto: nfc(noExt(f.name)) }); paint(); return; }
+  });
+  $('#spcancel', s.el).onclick = () => s.close();
+  $('#spgo', s.el).onclick = async () => {
+    const miss = groups.filter(g => !g.name.trim());
+    if (miss.length && !(await confirmDel(`ยังไม่ได้ตั้งชื่อ ${miss.length} เพลง`, 'จะใช้ชื่อไฟล์เดิม (เช่น IMG_1234) ต้องไปเปลี่ยนชื่อทีหลัง', 'นำเข้าเลย'))) return;
+    const go = groups.map(g => ({ files: g.files, name: g.name.trim() || g.auto })); s.close();
+    let done = 0, made = 0, pages = 0; toast(`กำลังนำเข้า 0/${go.length} เพลง…`);
+    try { for (const g of go) { const song = await importImageGroup(g.files, g.name); made++; pages += song.n; toast(`กำลังนำเข้า ${++done}/${go.length} เพลง…`); await sleep(0); }
+      renderAll(); navigator.storage?.persist?.(); toast(`นำเข้า ${made} เพลง (${pages} หน้า) แล้ว แตะ ＋ เพื่อเรียกใช้`); logEv(`นำเข้าแยก ${made} เพลง`);
+    } catch (err) { renderAll(); toast(`นำเข้าได้ ${made} เพลง แล้วไม่สำเร็จ: ` + (err.message || err)); }
+  };
 }
 async function scanFiles(files, s) {
   const body = $('#impBody', s.el); body.innerHTML = '<p class="sub"><span class="spin"></span> กำลังอ่านรายการ…</p>';
@@ -2032,7 +2074,7 @@ function installHtml(env = envInfo(), short = false) {
 function wireCopy(root) { const b = $('.hcopy', root); if (b) b.onclick = async () => { try { await navigator.clipboard.writeText(location.origin + location.pathname); toast('คัดลอกลิงก์แล้ว นำไปวางใน Safari'); } catch { toast('คัดลอกไม่ได้ ให้กดค้างที่ลิงก์ในแถบที่อยู่'); } }; }
 const ADD_HTML = `<ul class="hlist">
   <li><b>รูปจากคลังภาพ หรือไฟล์</b><small>แตะปุ่ม <span class="hk">⤓</span> มุมขวาบน แล้วเลือกรูปหรือไฟล์โน้ตจากเครื่อง</small></li>
-  <li><b>เลือกหลายรูปพร้อมกัน = เพลงเดียวหลายหน้า</b><small>เรียงหน้าตามชื่อไฟล์ ชื่อเพลงใช้ชื่อไฟล์ของรูปแรก ถ้าชื่อซ้ำแอปเติม (2) ให้เอง</small></li>
+  <li><b>เลือกหลายรูปพร้อมกัน แอปถามว่าจะนำเข้าแบบไหน</b><small>“แยกเป็นเพลงละ 1 รูป” ตั้งชื่อแต่ละเพลง และรวมรูปที่เป็นเพลงเดียวกันได้ หรือ “รวมเป็นเพลงเดียว” เรียงหน้าตามชื่อไฟล์ ถ้าชื่อซ้ำแอปเติม (2) ให้เอง</small></li>
   <li><b>ไฟล์ ZIP = หลายเพลงในครั้งเดียว</b><small>ใส่โน้ตแต่ละเพลงเป็นโฟลเดอร์ ชื่อโฟลเดอร์คือชื่อเพลง แอปจะแยกให้เอง และให้ดูรายการก่อนนำเข้า</small></li>
   <li><b>มีไฟล์ชื่อเพลงอยู่แล้ว เข้าได้เลย ไม่ต้องตั้งชื่อ</b><small>ถ้าอยากเปลี่ยนชื่อทีหลัง: เมนู → จัดการเพลง หรือกดค้างที่ชื่อเพลงในผลค้นหา</small></li>
   <li><b>โน้ตอยู่ในเครื่องคุณเท่านั้น</b><small>ไม่อัปโหลดขึ้นเซิร์ฟเวอร์ อยากเก็บกันหาย: เมนู → สำรองข้อมูล</small></li></ul>`;

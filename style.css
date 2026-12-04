@@ -689,3 +689,15 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 .lr .lm small{white-space:normal}
 .lsum{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}.lsum button{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:999px;background:var(--s2);color:var(--ink);font:inherit;font-weight:700;font-size:.82rem;padding:7px 8px;cursor:pointer;white-space:nowrap}
 .lsum .ok{border-color:rgba(52,211,153,.5);color:var(--ac)}.lsum .check:not(:disabled){background:rgba(251,191,36,.2);border-color:#fbbf24;color:#fde68a}.lsum .miss:not(:disabled){background:rgba(248,113,113,.22);border-color:#f87171;color:#fecaca}.lsum button:disabled{opacity:.4}
+
+/* import several pictures as separate songs */
+.splist{max-height:52vh;overflow:auto;margin:8px 0}
+.spr{display:flex;gap:10px;align-items:center;background:var(--s2);border:1.5px solid transparent;border-radius:14px;padding:8px;margin-bottom:8px}
+.spr.no{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.7)}
+.spn{flex:none;width:24px;height:24px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-size:.72rem;font-weight:700}.spr.no .spn{background:#fbbf24;color:#2b1d00}
+.spth{flex:none;display:flex;gap:4px;max-width:132px;overflow:hidden}
+.spt{position:relative;display:block;width:56px;height:76px;border-radius:6px;overflow:hidden;background:#f7f3e9;flex:none}.spt img{width:100%;height:100%;object-fit:cover;object-position:top}
+.spx{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:.65rem;line-height:1;cursor:pointer;padding:0}
+.spf{flex:1;min-width:0}.spf .field{width:100%}.spf small{display:block;color:var(--mut);font-size:.78rem;margin-top:4px}
+.splink{background:none;border:0;color:var(--ac);font:inherit;font-size:.78rem;text-decoration:underline;text-underline-offset:3px;padding:0;cursor:pointer}
+.spy{color:#fcd34d}
