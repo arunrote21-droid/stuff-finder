@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-05-c';
+const BUILD = 'sheet-2026-12-06-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2119,35 +2119,56 @@ ${code}
 กรุณาใส่รหัสในแอปโดยเร็ว เพราะวันนับตั้งแต่วันที่ออกรหัส ถ้ามีปัญหาทักมาได้เลยครับ`;
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว'); } catch { toast('คัดลอกไม่ได้ กดค้างที่ข้อความแล้วเลือกคัดลอก'); } }
 function openOwner(onclose) {
+  const ISS = () => { try { return JSON.parse(localStorage.getItem(LIC.ISSUED) || '[]'); } catch { return []; } };
+  const priceOf = d => (LIC.PLANS.find(p => p.d === d) || {}).price;
+  const durName = d => d >= 3650 ? '10 ปี' : planName(d);
+  const statusOf = x => { const end = x.day + (x.real || x.days) - 1, left = end - dayNum() + 1; return left <= 0 ? { cls: 'end', t: 'หมดอายุ', end } : left <= 5 ? { cls: 'soon', t: `ใกล้หมด · ${left} วัน`, end } : { cls: 'ok', t: `เหลือ ${left} วัน`, end }; };
+  const rowHtml = (x, i) => { const st = statusOf(x); return `<div class="lrow" data-i="${i}"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button></div></div>`; };
+  const listHtml = q => { const all = ISS(), qq = (q || '').trim().toLowerCase(); const rows = all.map((x, i) => [x, i]).filter(([x]) => !qq || (x.note || '').toLowerCase().includes(qq) || (x.dev || '').toLowerCase().includes(qq)); return rows.length ? rows.slice(0, 40).map(([x, i]) => rowHtml(x, i)).join('') : `<p class="sub">${all.length ? 'ไม่พบชื่อนี้' : 'ยังไม่เคยออกรหัส'}</p>`; };
   const paint = () => {
-    const o = ownerGet(); let asClient = false; try { asClient = localStorage.getItem('sheet:ownerOff') === '1'; } catch { /* blocked */ } let list = []; try { list = JSON.parse(localStorage.getItem(LIC.ISSUED) || '[]'); } catch { /* none */ }
+    const o = ownerGet(); let asClient = false; try { asClient = localStorage.getItem('sheet:ownerOff') === '1'; } catch { /* blocked */ } const n = ISS().length;
     box.innerHTML = !o ? `<p class="sub">ตั้งเครื่องนี้เป็น <b>เครื่องเจ้าของ</b> เพื่อออกรหัสปลดล็อกให้ผู้ใช้ เครื่องเจ้าของใช้ฟรีตลอด ไม่ถูกล็อก</p>
       <button class="btn" data-o="make" style="width:100%">ตั้งเครื่องนี้เป็นเครื่องเจ้าของ</button>
       <p class="sub" style="margin-top:14px">เปลี่ยนเครื่องหรือมีกุญแจสำรองอยู่แล้ว วางกุญแจสำรองที่นี่:</p>
       <textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o" data-o="imp" style="width:100%;margin-top:8px">ใช้กุญแจสำรองนี้</button>`
-    : `<div class="ownmode"><b>${asClient ? 'ตอนนี้ทดลองเป็นลูกค้าอยู่' : 'ทดลองเป็นลูกค้า'}</b><p class="sub" style="margin:2px 0 8px">${asClient ? 'แอปทำตัวเหมือนลูกค้าใหม่บนเครื่องนี้' : 'ปิดสิทธิ์เจ้าของชั่วคราว เพื่อดูสิ่งที่ลูกค้าเห็น'}</p>
-      ${asClient ? '<button class="btn" data-o="asowner" style="width:100%">กลับเป็นเจ้าของ</button><div class="row2" style="margin-top:8px"><button class="btn o" data-o="resettrial">ทดลอง 14 วันใหม่</button><button class="btn o" data-o="fakeend">จำลองหมดช่วงทดลอง</button></div>' : '<button class="btn o" data-o="asclient" style="width:100%">ทดลองเป็นลูกค้า</button>'}</div>
-      <p class="sub">เครื่องนี้เป็นเครื่องเจ้าของ ใช้ฟรีตลอด</p>
-      <button class="btn o" data-o="users" style="width:100%;margin:6px 0">ดูผู้ใช้งาน (หลังบ้าน)</button>
-      <p class="sub">กุญแจตรวจรหัส (ส่งให้ผู้พัฒนาฝังในแอป ไม่ใช่ความลับ):</p><textarea class="field" readonly rows="2" id="ownPub">${esc(o.pub)}</textarea><button class="btn o sm" data-o="cpub">คัดลอกกุญแจตรวจรหัส</button>
-      <h3 style="margin-top:16px">ออกรหัสให้ผู้ใช้</h3>
-      <div class="pills" id="ownDur">${[[7, 'ทดลอง 7 วัน'], [30, '30 วัน'], [90, '90 วัน'], [180, '180 วัน'], [365, '365 วัน'], [3650, '10 ปี']].map(([d, t]) => `<button data-d="${d}" class="${d === 30 ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <input class="field" id="ownNote" placeholder="ชื่อผู้ใช้ (จดไว้เอง ไม่ใส่ก็ได้)" maxlength="40" style="margin-top:8px">
-      <div class="pills" id="ownBind" style="margin-top:8px"><button data-b="0" class="on">ใช้ได้ทุกเครื่อง (ปกติ)</button><button data-b="1">ผูกกับเครื่องเดียว</button></div>
-      <input class="field" id="ownDev" placeholder="รหัสเครื่องของลูกค้า เช่น K7QM-4TDA" maxlength="12" autocapitalize="characters" spellcheck="false" style="margin-top:8px;display:none">
-      ${LIC.API ? '<p class="sub" style="margin:10px 0 4px">ใช้ได้กี่เครื่อง</p><div class="pills" id="ownMax"><button data-m="1">1 เครื่อง</button><button data-m="2" class="on">2 เครื่อง</button><button data-m="3">3 เครื่อง</button></div>' : ''}
-      <button class="btn" data-o="issue" style="width:100%;margin-top:8px">ออกรหัส</button>
-      <div id="ownOut"></div>
-      ${list.length ? `<h3 style="margin-top:16px">รหัสที่เคยออก (${list.length})</h3><div class="ownlist">${list.slice(0, 30).map((x, i) => `<div class="lrow"><div class="nm">${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}<small>${x.days >= 3650 ? '10 ปี' : ({ 30: '30 วัน', 90: '90 วัน', 180: '180 วัน', 365: '365 วัน' })[x.days] || (x.days + ' วัน')}${x.dev ? ' · เครื่อง ' + x.dev : ' · ไม่ผูกเครื่อง'} · ออกเมื่อ ${dayStr(x.day)} · ถึง ${dayStr(x.day + (x.real || x.days) - 1)}${(x.real || x.days) > x.days ? ' (แถม ' + ((x.real || x.days) - x.days) + ' วัน)' : ''}</small></div><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button></div>`).join('')}</div>` : ''}
-      <h3 style="margin-top:16px">กุญแจสำรอง (ลับ!)</h3><p class="sub">เก็บไว้ที่ปลอดภัย (เช่นโน้ตส่วนตัว) ถ้ากุญแจหายและไม่มีสำรอง จะออกรหัสใหม่ที่ใช้กับแอปนี้ไม่ได้อีก ห้ามส่งให้ใคร</p>
-      <button class="btn o sm" data-o="bak">คัดลอกกุญแจสำรอง</button>
-      <h3 style="margin-top:16px">ใช้กุญแจสำรองแทน</h3><p class="sub">ถ้ากุญแจในเครื่องนี้ไม่ใช่ของแอป (เช่นสร้างผิดครั้ง) วางกุญแจสำรองที่เก็บไว้ที่นี่</p><textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o sm" data-o="imp" style="margin-top:8px">ใช้กุญแจสำรองนี้</button>`;
+    : `<div class="ohead"><h3>ออกรหัสให้ลูกค้า</h3><button class="btn o sm" data-o="users">ผู้ใช้งาน</button></div>
+      <div class="ownplans" id="ownDur">${LIC.PLANS.map(p => `<button type="button" data-d="${p.d}" class="${p.d === dur ? 'on' : ''}"><b>${p.d} วัน</b><small>${p.price.toLocaleString('en-US')} บาท</small></button>`).join('')}</div>
+      <details class="oopt"><summary>ตัวเลือกอื่น (ทดลอง 7 วัน · 10 ปี)</summary><div class="pills" style="margin-top:8px"><button type="button" data-d="7" class="${dur === 7 ? 'on' : ''}">ทดลอง 7 วัน</button><button type="button" data-d="3650" class="${dur === 3650 ? 'on' : ''}">10 ปี</button></div></details>
+      <input class="field" id="ownNote" placeholder="ชื่อลูกค้า (ชื่อ LINE / ชื่อเล่น)" maxlength="40" style="margin-top:10px" autocomplete="off">
+      <details class="oopt"><summary>ตัวเลือกเพิ่มเติม (ผูกเครื่อง${LIC.API ? ' · จำนวนเครื่อง' : ''})</summary>
+        <div class="pills" id="ownBind" style="margin-top:8px"><button type="button" data-b="0" class="on">ใช้ได้ทุกเครื่อง (ปกติ)</button><button type="button" data-b="1">ผูกกับเครื่องเดียว</button></div>
+        <input class="field" id="ownDev" placeholder="รหัสเครื่องของลูกค้า เช่น K7QM-4TDA" maxlength="12" autocapitalize="characters" spellcheck="false" style="margin-top:8px;display:none">
+        ${LIC.API ? '<p class="sub" style="margin:10px 0 4px">ใช้ได้กี่เครื่อง</p><div class="pills" id="ownMax"><button type="button" data-m="1">1 เครื่อง</button><button type="button" data-m="2" class="on">2 เครื่อง</button><button type="button" data-m="3">3 เครื่อง</button></div>' : ''}
+      </details>
+      <button class="btn obig" data-o="issue">ออกรหัส</button>
+      <h3 style="margin-top:20px">รหัสที่เคยออก (${n})</h3>
+      ${n > 4 ? '<input class="field" id="ownFind" placeholder="ค้นหาชื่อลูกค้า" autocomplete="off" style="margin:6px 0">' : ''}
+      <div class="ownlist" id="ownList">${listHtml('')}</div>
+      <details class="oopt oset"><summary>ตั้งค่าเครื่องเจ้าของ</summary>
+        <div class="ownmode"><b>${asClient ? 'ตอนนี้ทดลองเป็นลูกค้าอยู่' : 'ทดลองเป็นลูกค้า'}</b><p class="sub" style="margin:2px 0 8px">${asClient ? 'แอปทำตัวเหมือนลูกค้าใหม่บนเครื่องนี้' : 'ปิดสิทธิ์เจ้าของชั่วคราว เพื่อดูสิ่งที่ลูกค้าเห็น'}</p>
+        ${asClient ? `<button class="btn" data-o="asowner" style="width:100%">กลับเป็นเจ้าของ</button><div class="row2" style="margin-top:8px"><button class="btn o" data-o="resettrial">ทดลอง ${LIC.TRIAL_DAYS} วันใหม่</button><button class="btn o" data-o="fakeend">จำลองหมดช่วงทดลอง</button></div>` : '<button class="btn o" data-o="asclient" style="width:100%">ทดลองเป็นลูกค้า</button>'}</div>
+        <p class="sub">เครื่องนี้เป็นเครื่องเจ้าของ ใช้ฟรีตลอด</p>
+        <p class="sub">กุญแจตรวจรหัส (ส่งให้ผู้พัฒนาฝังในแอป ไม่ใช่ความลับ):</p><textarea class="field" readonly rows="2" id="ownPub">${esc(o.pub)}</textarea><button class="btn o sm" data-o="cpub">คัดลอกกุญแจตรวจรหัส</button>
+        <h3 style="margin-top:16px">กุญแจสำรอง (ลับ!)</h3><p class="sub">เก็บไว้ที่ปลอดภัย (เช่นโน้ตส่วนตัว) ถ้ากุญแจหายและไม่มีสำรอง จะออกรหัสใหม่ที่ใช้กับแอปนี้ไม่ได้อีก ห้ามส่งให้ใคร</p>
+        <button class="btn o sm" data-o="bak">คัดลอกกุญแจสำรอง</button>
+        <h3 style="margin-top:16px">ใช้กุญแจสำรองแทน</h3><p class="sub">ถ้ากุญแจในเครื่องนี้ไม่ใช่ของแอป (เช่นสร้างผิดครั้ง) วางกุญแจสำรองที่เก็บไว้ที่นี่</p><textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o sm" data-o="imp" style="margin-top:8px">ใช้กุญแจสำรองนี้</button>
+      </details>`;
   };
-  const s = sheet('<h3>เมนูเจ้าของ</h3><div id="ownBox"></div>', { onclose }), box = $('#ownBox', s.el); paint(); let dur = 30, bind = false, maxDev = 2;
+  let dur = 30, bind = false, maxDev = 2;
+  const s = sheet('<div id="ownBox"></div>', { onclose }), box = $('#ownBox', s.el); paint();
+  const result = (code, days, name) => {
+    const r = sheet(`<h3>ออกรหัสแล้ว ✓</h3><p class="sub"><b>${esc(name || '(ไม่ได้ใส่ชื่อ)')}</b> · ${durName(days)} · ใช้ได้ถึง ${dayStr(dayNum() + days - 1)} (นับจากวันนี้)</p>
+      <button class="btn obig" data-r="msg">คัดลอกข้อความพร้อมส่ง</button>
+      <p class="sub" style="margin:6px 0">แล้วเปิด LINE → วางส่งให้ลูกค้าในแชต (ข้อความมีรหัสและวิธีใช้ครบ)</p>
+      <a class="btn o" href="line://nv/chat" style="display:flex;align-items:center;justify-content:center;height:48px;text-decoration:none;margin:6px 0">เปิดแอป LINE</a>
+      <textarea class="field" readonly rows="3" id="rcode">${esc(code)}</textarea><button class="btn o sm" data-r="code">คัดลอกเฉพาะรหัส</button>`);
+    r.el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; if (b.dataset.r === 'msg') { copyText(licMessage(code, days, dayNum())); } else copyText(code); });
+  };
+  s.el.addEventListener('input', e => { if (e.target.id === 'ownFind') $('#ownList', s.el).innerHTML = listHtml(e.target.value); });
   s.el.addEventListener('click', async e => {
     const bd = e.target.closest('#ownBind [data-b]'); if (bd) { bind = bd.dataset.b === '1'; s.el.querySelectorAll('#ownBind [data-b]').forEach(b => b.classList.toggle('on', b === bd)); $('#ownDev', s.el).style.display = bind ? '' : 'none'; return; }
     const mx = e.target.closest('#ownMax [data-m]'); if (mx) { maxDev = +mx.dataset.m; s.el.querySelectorAll('#ownMax [data-m]').forEach(b => b.classList.toggle('on', b === mx)); return; }
-    const d = e.target.closest('#ownDur [data-d]'); if (d) { dur = +d.dataset.d; s.el.querySelectorAll('#ownDur [data-d]').forEach(b => b.classList.toggle('on', b === d)); return; }
+    const d = e.target.closest('[data-d]'); if (d && d.closest('#ownBox')) { dur = +d.dataset.d; s.el.querySelectorAll('#ownBox [data-d]').forEach(b => b.classList.toggle('on', +b.dataset.d === dur)); return; }
     const a = e.target.closest('[data-o]')?.dataset.o; if (!a) return;
     try {
       if (a === 'make') { if (await confirmDel('ตั้งเป็นเครื่องเจ้าของ?', 'เครื่องนี้จะใช้ฟรีตลอดและออกรหัสได้ อย่าลืมคัดลอกกุญแจสำรองเก็บไว้ (ล้างข้อมูลเว็บแล้วกุญแจจะหาย)', 'ตั้งเลย')) { await ownerCreate(); paint(); await ownerCheck(); licCheck(true); } }
@@ -2159,10 +2180,14 @@ function openOwner(onclose) {
       else if (a === 'users') openUsers();
       else if (a === 'cpub') copyText(ownerGet().pub);
       else if (a === 'bak') copyText(JSON.stringify(ownerGet()));
-      else if (a === 'issue') { let dev = null; if (bind) { dev = b32dec($('#ownDev', s.el).value); if (!dev) { toast('รหัสเครื่องไม่ถูกต้อง ต้องมี 8 ตัวอักษร เช่น K7QM-4TDA'); return; } } const code = await ownerIssue(dur, $('#ownNote', s.el).value.trim(), 90, dev, maxDev); maxDev = 2; paint(); $('#ownOut', s.el).innerHTML = `<p class="sub" style="margin-top:10px">รหัสที่ได้ (วันนับตั้งแต่วันที่ออกรหัสนี้ ลูกค้าควรใส่ในแอปโดยเร็ว):</p><button class="btn" data-o="cmsg" data-days="${dur}" style="width:100%;margin-bottom:8px">คัดลอกข้อความพร้อมส่ง (รหัส + วิธีใช้)</button><textarea class="field" readonly rows="3" id="ownCode">${esc(code)}</textarea><button class="btn o sm" data-o="ccode">คัดลอกเฉพาะรหัส</button>`; }
-      else if (a === 'ccode') copyText($('#ownCode', s.el).value);
-      else if (a === 'cmsg') copyText(licMessage($('#ownCode', s.el).value, +e.target.closest('[data-days]').dataset.days, dayNum()));
-      else if (a === 'cp') { let list = []; try { list = JSON.parse(localStorage.getItem(LIC.ISSUED) || '[]'); } catch { /* none */ } const it = list[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day)); }
+      else if (a === 'issue') {
+        const name = $('#ownNote', s.el).value.trim(); let dev = null;
+        if (bind) { dev = b32dec($('#ownDev', s.el).value); if (!dev) { toast('รหัสเครื่องไม่ถูกต้อง ต้องมี 8 ตัวอักษร เช่น K7QM-4TDA'); return; } }
+        if (!name && !(await confirmDel('ยังไม่ได้ใส่ชื่อลูกค้า', 'ถ้าไม่ใส่ชื่อ จะค้นหาและดูในหลังบ้านไม่ได้ว่ารหัสนี้ให้ใคร', 'ออกรหัสโดยไม่ใส่ชื่อ'))) { $('#ownNote', s.el).focus(); return; }
+        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur; maxDev = 2; paint(); result(code, days, name);
+      }
+      else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day)); }
+      else if (a === 'renew') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; dur = it.days; paint(); $('#ownNote', s.el).value = it.note || ''; s.el.scrollTop = 0; box.scrollIntoView({ block: 'start' }); toast(`ต่ออายุ “${it.note || 'ไม่มีชื่อ'}” เลือกแพ็กเกจแล้วกด ออกรหัส`); }
     } catch (err) { toast('ทำไม่สำเร็จ: ' + (err.message || err)); }
   });
 }
