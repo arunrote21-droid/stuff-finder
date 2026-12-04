@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-07-b';
+const BUILD = 'sheet-2026-12-08-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -75,7 +75,14 @@ function syncSet() { // the open set follows the queue: add, remove or reorder s
   const x = activeSet(); if (!x || x.songs.join('|') === S.queue.join('|')) return;
   x.songs = [...S.queue]; DB.putSet(x).catch(() => {});
 }
-const saveState = () => { syncSet(); try { localStorage.setItem(STATEKEY, JSON.stringify({ queue: S.queue, cur: S.cur, page: S.page, setName: S.setName })); } catch { /* storage blocked */ } };
+/* every set remembers the song (not the number) and page it was last on, so coming back to a set continues there */
+const POSKEY = 'sheet:setpos'; let SETPOS = {}; try { SETPOS = JSON.parse(localStorage.getItem(POSKEY) || '{}') || {}; } catch { SETPOS = {}; }
+function rememberPos() {
+  const x = activeSet(); if (!x || !S.queue.length) return; const song = S.queue[S.cur]; if (!song) return;
+  const o = SETPOS[x.id]; if (o && o.s === song && o.p === S.page && o.i === S.cur) return;
+  SETPOS[x.id] = { s: song, i: S.cur, p: S.page }; try { localStorage.setItem(POSKEY, JSON.stringify(SETPOS)); } catch { /* storage blocked */ }
+}
+const saveState = () => { syncSet(); rememberPos(); try { localStorage.setItem(STATEKEY, JSON.stringify({ queue: S.queue, cur: S.cur, page: S.page, setName: S.setName })); } catch { /* storage blocked */ } };
 function loadState() {
   try {
     const v = JSON.parse(localStorage.getItem(STATEKEY) || 'null'); if (!v) return;
@@ -829,7 +836,11 @@ async function saveCurrentSet() {
 }
 function loadSet(x) {
   logEv('เปิดชุด ' + x.name);
-  S.queue = x.songs.filter(i => S.songs.has(i)); S.cur = 0; S.page = 0; S.setName = x.name; resetZoom(); saveState(); renderAll();
+  rememberPos(); // the set we are leaving keeps its place
+  S.queue = x.songs.filter(i => S.songs.has(i)); S.cur = 0; S.page = 0; S.setName = x.name;
+  const o = SETPOS[x.id]; // the set we are entering: back to the song it was on (by song, so adding or removing songs does not shift it)
+  if (o && S.queue.length) { const at = S.queue.indexOf(o.s); if (at >= 0) { S.cur = at; S.page = Math.max(0, o.p | 0); } else { S.cur = Math.min(Math.max(0, o.i | 0), S.queue.length - 1); S.page = 0; } }
+  resetZoom(); saveState(); renderAll();
 }
 /* quick set picker under the top bar: tap ♪, tap a set, everything closes and that set is loaded */
 function closeSetBar() { $('#setbar')?.remove(); $('#qsetBtn')?.classList.remove('on'); document.removeEventListener('pointerdown', setBarOutside, true); }
@@ -1037,7 +1048,7 @@ function openSetMore() { // the less-used things (typing a list, sending) live o
 async function deleteSet(x) {
   if (!(await guardSet(x))) return;
   if (!(await confirmDel(`ลบชุด “${x.name}”?`, 'ลบแค่ชุดเล่น โน้ตในเครื่องไม่ถูกลบ', 'ลบชุด'))) return;
-  await DB.delSet(x.id); S.sets = S.sets.filter(z => z !== x); if (S.setName === x.name) S.setName = ''; saveState(); renderTop(); void 0;
+  await DB.delSet(x.id); S.sets = S.sets.filter(z => z !== x); delete SETPOS[x.id]; try { localStorage.setItem(POSKEY, JSON.stringify(SETPOS)); } catch { /* ok */ } if (S.setName === x.name) S.setName = ''; saveState(); renderTop(); void 0;
 }
 /* set lock: a 4-digit code (kept on this device as a hash) is asked before a locked set is DELETED; everything else in the set works as usual */
 const PINKEY = 'sheet:lockpin';
@@ -2227,6 +2238,6 @@ function openOwner(onclose) {
   wishLoad(); aliasLoad();
   applyTop(); loadState(); renderAll(); chromeArm(); ownerCheck().then(() => { licCheck(true); licSync().then(r => { if (r) licCheck(true); }); setTimeout(maybeWelcome, 700); }); { let away = 0; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') away = Date.now(); else if (away && Date.now() - away > LIC.AWAY) { away = 0; licCheck(true); licSync().then(r => { if (r) licCheck(true); }); } else licCheck(false); }); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__sheet = { S, DB, CROP, inkBox, ANN, lic: { ownerCreate, ownerIssue, licStatus, licRedeem, dayNum, devId, b32dec, b32enc, apiCall, licSync, openUsers } };
+  window.__sheet = { S, DB, CROP, inkBox, ANN, play, showPage, lic: { ownerCreate, ownerIssue, licStatus, licRedeem, dayNum, devId, b32dec, b32enc, apiCall, licSync, openUsers } };
 })();
 })();
