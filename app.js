@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-16-b';
+const BUILD = 'sheet-2026-12-17-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2054,7 +2054,7 @@ function licStatus() {
   if (!licPub()) return { mode: 'off' };
   if (isOwner()) return { mode: 'owner' };
   const st = licGet(), today = licToday();
-  if (st.exp != null && st.bad && st.bad.length && !(st.ids || []).some(i => !st.bad.includes(i))) return { mode: 'locked', why: 'revoked' };
+  if (st.exp != null && st.bad && st.bad.length && !(st.ids || []).some(i => !st.bad.includes(i))) return { mode: 'locked', why: Object.values(st.bw || {}).includes('revoked') ? 'revoked' : 'moved' };
   if (st.exp != null) { if (today <= st.exp) return { mode: 'paid', left: st.exp - today + 1, exp: st.exp }; if (today <= st.exp + LIC.GRACE) return { mode: 'grace', left: st.exp + LIC.GRACE - today + 1, exp: st.exp }; return { mode: 'locked', why: 'expired', exp: st.exp }; }
   if (st.start == null) { st.start = today; licPut(st); }
   const left = st.start + LIC.TRIAL_DAYS - today;
@@ -2072,18 +2072,23 @@ async function licRedeem(text) {
   if (kind === 2 || kind === 4) { const mine = b32dec(devId()), want = payload.slice(8, 13); if (!mine || want.some((b, i) => b !== mine[i])) return bad('รหัสนี้ออกให้เครื่องอื่น ใช้กับเครื่องนี้ไม่ได้ ส่ง “รหัสเครื่อง” ของเครื่องนี้ให้ผู้พัฒนาเพื่อขอรหัสใหม่'); }
   const w1 = payload[1] | (payload[2] << 8), dur = payload[3] | (payload[4] << 8), id = b64u.enc(payload.slice(5, 8)), st = licGet(), today = licToday();
   st.ids = st.ids || [];
-  if (st.ids.includes(id)) return { ok: true, again: true, exp: st.exp };
-  const prev = JSON.parse(JSON.stringify(st));
-  const done = async res => { if (!LIC.API) return res; const r = await licSync(true); if (r && r.bad && r.bad.includes(id)) { licPut(prev); return bad('รหัสนี้ใช้ไม่ได้แล้ว (ถูกยกเลิก หรือใช้ครบจำนวนเครื่องที่กำหนด) กรุณาติดต่อผู้พัฒนา'); } return res; };
+  const prev = JSON.parse(JSON.stringify(st)), codeStr = String(text).replace(/\s+/g, '');
+  const claim = () => { st.pend = [...(st.pend || []).filter(p => p.id !== id), { id, code: codeStr }]; }; // tell the back office this device has just taken the code: it is now the newest device of that code
+  const done = async res => { if (!LIC.API) return res; const r = await licSync(true); if (r && r.bad && r.bad.includes(id)) { licPut(prev); return bad('รหัสนี้ใช้ไม่ได้แล้ว (ถูกยกเลิก) กรุณาติดต่อผู้พัฒนา'); } return res; };
+  if (st.ids.includes(id)) {
+    if (!(st.bad || []).includes(id)) return { ok: true, again: true, exp: st.exp };
+    st.bad = st.bad.filter(x => x !== id); if (st.bw) delete st.bw[id]; claim(); licPut(st); // it moved to another device earlier: entering it here takes it back (and the other device loses it)
+    return done({ ok: true, exp: st.exp, days: dur, back: true });
+  }
   if (kind === 3 || kind === 4) { // the days run from the day the code was issued; a renewal while still active is added after the current end
     const issued = w1, base = st.exp != null && st.exp >= issued - 1 ? st.exp : issued - 1, end = base + dur;
     if (end < today) return bad('รหัสนี้หมดอายุแล้ว (นับวันตั้งแต่วันที่ออกรหัส) ขอรหัสใหม่');
-    st.exp = end; st.ids.push(id); licPut(st);
+    st.exp = end; st.ids.push(id); claim(); licPut(st);
     return done({ ok: true, exp: st.exp, days: dur });
   }
   if (today > w1) return bad('รหัสนี้เลยกำหนดใช้แล้ว ขอรหัสใหม่');
   const base = st.exp != null && st.exp >= today ? st.exp : today - 1;
-  st.exp = base + dur; st.ids.push(id); licPut(st);
+  st.exp = base + dur; st.ids.push(id); claim(); licPut(st);
   return done({ ok: true, exp: st.exp, days: dur });
 }
 const licLeftText = st => st.mode === 'owner' ? 'เครื่องเจ้าของ ใช้ฟรีตลอด' : st.mode === 'paid' ? `ใช้ได้ถึง ${dayStr(st.exp)} (อีก ${st.left} วัน)` : st.mode === 'trial' ? `ทดลองใช้ เหลือ ${st.left} วัน` : st.mode === 'grace' ? `รหัสหมดอายุแล้ว ผ่อนผันให้ใช้ต่ออีก ${st.left} วัน ต่ออายุได้ที่นี่` : st.why === 'expired' ? 'รหัสหมดอายุแล้ว' : 'หมดช่วงทดลองใช้แล้ว';
@@ -2282,13 +2287,13 @@ async function apiCall(path, body, asOwner) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
   try { const r = await fetch(LIC.API + path, { method: 'POST', headers, body: text, signal: ctl.signal }); return await r.json(); } finally { clearTimeout(t); }
 }
-async function licSync(force) { // once a day (and right after a code is entered): say hello, learn if a code was revoked or used on too many devices
+async function licSync(force) { // say hello when the app opens, comes back, or every 10 minutes while it is open (at most once per 10 minutes); learn if a code was revoked or has moved to a newer device
   if (!LIC.API || isOwner()) return null;
-  const st = licGet(), today = dayNum(); if (!force && st.sync === today) return null;
-  const ls = licStatus(); let r;
-  try { r = await apiCall('/ping', { dev: devId(), mode: ls.mode, left: ls.left || 0, ver: BUILD, sa: envInfo().standalone ? 1 : 0, cids: st.ids || [] }); } catch { return null; } // offline: nothing happens, try again later
+  const st = licGet(); if (!force && st.syncAt && Date.now() - st.syncAt < 10 * 60000) return null;
+  const ls = licStatus(), sent = (st.pend || []).map(p => p.id); let r;
+  try { r = await apiCall('/ping', { dev: devId(), mode: ls.mode, left: ls.left || 0, ver: BUILD, sa: envInfo().standalone ? 1 : 0, cids: st.ids || [], claim: (st.pend || []).map(p => p.code) }); } catch { return null; } // offline: nothing happens, try again later
   if (!r || !r.ok) return null;
-  const now = licGet(); now.sync = today; if (r.bad && r.bad.length) now.bad = [...new Set([...(now.bad || []), ...r.bad])]; licPut(now);
+  const now = licGet(); now.syncAt = Date.now(); now.pend = (now.pend || []).filter(p => !sent.includes(p.id)); now.bad = (r.bad || []).filter(c => (now.ids || []).includes(c)); now.bw = r.why || {}; licPut(now);
   return r;
 }
 async function openUsers() {
@@ -2301,7 +2306,7 @@ async function openUsers() {
     box.innerHTML = `<div class="ustat"><div><b>${r.total}</b><small>เครื่องทั้งหมด</small></div><div><b>${r.active.d1}</b><small>ใช้วันนี้</small></div><div><b>${r.active.d7}</b><small>ใช้ 7 วัน</small></div><div><b>${r.active.d30}</b><small>ใช้ 30 วัน</small></div></div>
       <div class="ustat u3"><div><b>${md('trial')}</b><small>กำลังทดลอง</small></div><div><b>${md('paid')}</b><small>จ่ายแล้ว</small></div><div><b>${md('locked')}</b><small>หมดอายุ</small></div></div>
       <h4 class="uh">เครื่องใหม่ 14 วันล่าสุด</h4><div class="ubars">${r.newByDay.map(x => `<span title="${esc(dayStr(x.day))}: ${x.n}"><i style="height:${Math.max(3, Math.round(x.n / mx * 100))}%"></i><small>${x.n}</small></span>`).join('')}</div>
-      <h4 class="uh">รหัสที่ออก (${r.codes.length})</h4>${r.codes.length ? r.codes.map(c => `<div class="urow${c.revoked ? ' rv' : ''}"><div class="nm"><b>${esc(c.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${c.days} วัน · ออก ${esc(dayStr(c.issued))} · ใช้ ${c.devs}/${c.max || 'ไม่จำกัด'} เครื่อง${c.over ? ` · <b>⚠ มี ${c.over} เครื่องพยายามใช้เกิน</b>` : ''} · เปิดล่าสุด ${c.last != null ? esc(dayStr(c.last)) : '—'}${c.revoked ? ' · <b>ถูกเพิกถอน</b>' : ''}</small></div>${c.revoked ? `<button class="btn o sm" data-u="restore" data-c="${esc(c.id)}">ยกเลิกเพิกถอน</button>` : `<button class="btn o sm" data-u="revoke" data-c="${esc(c.id)}">เพิกถอน</button>`}</div>`).join('') : '<p class="sub">ยังไม่มีรหัสที่ลงทะเบียนไว้ (รหัสที่ออกก่อนมีหลังบ้านจะไม่อยู่ในรายการนี้)</p>'}
+      <h4 class="uh">รหัสที่ออก (${r.codes.length})</h4>${r.codes.length ? r.codes.map(c => `<div class="urow${c.revoked ? ' rv' : ''}"><div class="nm"><b>${esc(c.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${c.days} วัน · ออก ${esc(dayStr(c.issued))} · ใช้อยู่ ${c.devs}/${c.max || 'ไม่จำกัด'} เครื่อง${c.ever > c.devs ? ` · เคยใช้ ${c.ever} เครื่อง${c.ever >= 3 ? ' <b>⚠ เปลี่ยนเครื่องหลายครั้ง</b>' : ''}` : ''} · เปิดล่าสุด ${c.last != null ? esc(dayStr(c.last)) : '—'}${c.revoked ? ' · <b>ถูกเพิกถอน</b>' : ''}</small></div>${c.revoked ? `<button class="btn o sm" data-u="restore" data-c="${esc(c.id)}">ยกเลิกเพิกถอน</button>` : `<button class="btn o sm" data-u="revoke" data-c="${esc(c.id)}">เพิกถอน</button>`}</div>`).join('') : '<p class="sub">ยังไม่มีรหัสที่ลงทะเบียนไว้ (รหัสที่ออกก่อนมีหลังบ้านจะไม่อยู่ในรายการนี้)</p>'}
       <p class="sub" style="margin-top:12px">ตัวเลขนับเป็น “เครื่อง” ไม่ใช่คน และนับเมื่อเปิดแอปตอนมีอินเทอร์เน็ต</p>`;
   };
   s.el.addEventListener('click', async e => {
@@ -2320,7 +2325,7 @@ function licCheck(allowLock) { // allowLock: only when the app is opened or come
   if (st.mode !== 'locked') { old?.remove(); return; }
   if (old || !allowLock) return;
   const el = document.createElement('div'); el.id = 'lic';
-  el.innerHTML = `<div class="licbox"><div class="licbrand"><img src="apple-touch-icon.png" alt="" width="60" height="60"><div><b>โน้ตเนตร</b><span>โน้ตเพลงบนเวที เปิดเร็ว เล่นลื่น</span></div></div>\n    <span class="licchip">${st.why === 'revoked' ? 'รหัสนี้ถูกยกเลิก ติดต่อผู้พัฒนา' : st.why === 'expired' ? 'รหัสหมดอายุแล้ว' : 'สิ้นสุดช่วงทดลองใช้'}</span><h2>เล่นต่อได้ทันที เลือกแพ็กเกจที่เหมาะกับคุณ</h2><p class="licsub">โน้ตทั้งหมดของคุณยังอยู่ครบในเครื่องนี้ ไม่มีอะไรหาย</p>${licPage('lic', false)}</div>`;
+  el.innerHTML = `<div class="licbox"><div class="licbrand"><img src="apple-touch-icon.png" alt="" width="60" height="60"><div><b>โน้ตเนตร</b><span>โน้ตเพลงบนเวที เปิดเร็ว เล่นลื่น</span></div></div>\n    <span class="licchip">${st.why === 'revoked' ? 'รหัสนี้ถูกยกเลิก ติดต่อผู้พัฒนา' : st.why === 'moved' ? 'รหัสนี้ถูกนำไปใช้บนเครื่องอื่นแล้ว · ใส่รหัสอีกครั้งเพื่อใช้เครื่องนี้แทน' : st.why === 'expired' ? 'รหัสหมดอายุแล้ว' : 'สิ้นสุดช่วงทดลองใช้'}</span><h2>เล่นต่อได้ทันที เลือกแพ็กเกจที่เหมาะกับคุณ</h2><p class="licsub">โน้ตทั้งหมดของคุณยังอยู่ครบในเครื่องนี้ ไม่มีอะไรหาย</p>${licPage('lic', false)}</div>`;
   document.body.append(el); licWire(el, 'lic', () => setTimeout(() => licCheck(true), 900));
   { let taps = 0, tt = 0; $('.licbrand', el).addEventListener('click', () => { taps++; clearTimeout(tt); tt = setTimeout(() => { taps = 0; }, 2500); if (taps >= 7) { taps = 0; el.style.display = 'none'; verifyPin('ใส่รหัส 4 หลักเพื่อเข้าเมนูเจ้าของ', 'เมนูเจ้าของ').then(ok => { if (ok) openOwner(() => { el.style.display = ''; licCheck(true); }); else el.style.display = ''; }); } }); } // owner recovery: tap the logo 7 times
 }
@@ -2343,12 +2348,17 @@ async function ownerIssue(days, note, redeemDays = 90, dev = null, maxDev = 1) {
   const real = days + (BONUS_DAYS[days] || 0), by = dayNum(), p = new Uint8Array(dev ? 13 : 8); p[0] = dev ? 4 : 3; if (dev) p.set(dev, 8); p[1] = by & 255; p[2] = (by >> 8) & 255; p[3] = real & 255; p[4] = (real >> 8) & 255; p.set(crypto.getRandomValues(new Uint8Array(3)), 5);
   const sig = new Uint8Array(await licSubtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, key, p)), out = new Uint8Array(p.length + 64); out.set(p); out.set(sig, p.length);
   const code = b64u.enc(out); let list = []; try { list = JSON.parse(localStorage.getItem(LIC.ISSUED) || '[]'); } catch { /* none */ }
-  list.unshift({ code, days, real, note: note || '', day: dayNum(), dev: dev ? devFmt(b32enc(dev)) : '' }); try { localStorage.setItem(LIC.ISSUED, JSON.stringify(list.slice(0, 200))); } catch { /* storage */ }
+  list.unshift({ code, days, real, note: note || '', day: dayNum(), dev: dev ? devFmt(b32enc(dev)) : '', max: LIC.API ? (dev ? 1 : maxDev) : 0 }); try { localStorage.setItem(LIC.ISSUED, JSON.stringify(list.slice(0, 200))); } catch { /* storage */ }
   if (LIC.API) { try { await apiCall('/code', { cid: b64u.enc(p.slice(5, 8)), note: note || '', days: real, issued: by, max: dev ? 1 : maxDev }, true); } catch { toast('ลงทะเบียนรหัสกับเซิร์ฟเวอร์ไม่ได้ (รหัสใช้ได้ แต่ยังจำกัดเครื่องและเพิกถอนไม่ได้)'); } }
   return code;
 }
 const planName = d => ({ 7: 'ทดลอง 7 วัน', 30: '30 วัน', 90: '90 วัน', 180: '180 วัน', 365: '365 วัน', 3650: '10 ปี' })[d] || (d + ' วัน');
-const licMessage = (code, days, day) => `ขอบคุณที่สนับสนุนโน้ตเนตรครับ 🙏
+const devNote = max => !max ? '' : max === 1 ? `
+📱 รหัสนี้ใช้ได้ 1 เครื่อง ถ้านำไปใส่เครื่องใหม่ เครื่องเดิมจะใช้ไม่ได้ (วันที่เหลือจะไปอยู่เครื่องใหม่) เปลี่ยนเครื่องเมื่อไรก็ใส่รหัสเดิมได้เลย
+` : `
+📱 รหัสนี้ใช้ได้พร้อมกัน ${max} เครื่อง ถ้านำไปใส่เครื่องที่ ${max + 1} เครื่องที่ใส่ไว้นานที่สุดจะใช้ไม่ได้ (วันที่เหลือจะย้ายไปเครื่องใหม่)
+`;
+const licMessage = (code, days, day, max) => `ขอบคุณที่สนับสนุนโน้ตเนตรครับ 🙏
 นี่คือรหัสปลดล็อก แพ็กเกจ ${planName(days)}
 ใช้ได้ถึง ${dayStr((day == null ? dayNum() : day) + days - 1)} (นับวันตั้งแต่วันที่ออกรหัส)
 
@@ -2359,6 +2369,7 @@ ${code}
 2. แตะการ์ดสีเขียวบนสุด “สถานะการใช้งาน”
 3. แตะ “มีรหัสแล้ว? ใส่ที่นี่” แล้ววางรหัสด้านบน กด “ใส่รหัส”
 
+${devNote(max)}
 กรุณาใส่รหัสในแอปโดยเร็ว เพราะวันนับตั้งแต่วันที่ออกรหัส ถ้ามีปัญหาทักมาได้เลยครับ`;
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว'); } catch { toast('คัดลอกไม่ได้ กดค้างที่ข้อความแล้วเลือกคัดลอก'); } }
 function openOwner(onclose) {
@@ -2399,13 +2410,13 @@ function openOwner(onclose) {
   };
   let dur = 30, bind = false, maxDev = 1;
   const s = sheet('<div id="ownBox"></div>', { onclose }), box = $('#ownBox', s.el); paint();
-  const result = (code, days, name) => {
+  const result = (code, days, name, max) => {
     const r = sheet(`<h3>ออกรหัสแล้ว ✓</h3><p class="sub"><b>${esc(name || '(ไม่ได้ใส่ชื่อ)')}</b> · ${durName(days)} · ใช้ได้ถึง ${dayStr(dayNum() + days - 1)} (นับจากวันนี้)</p>
       <button class="btn obig" data-r="msg">คัดลอกข้อความพร้อมส่ง</button>
       <p class="sub" style="margin:6px 0">แล้วเปิด LINE → วางส่งให้ลูกค้าในแชต (ข้อความมีรหัสและวิธีใช้ครบ)</p>
       <a class="btn o" href="line://nv/chat" style="display:flex;align-items:center;justify-content:center;height:48px;text-decoration:none;margin:6px 0">เปิดแอป LINE</a>
       <textarea class="field" readonly rows="3" id="rcode">${esc(code)}</textarea><button class="btn o sm" data-r="code">คัดลอกเฉพาะรหัส</button>`);
-    r.el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; if (b.dataset.r === 'msg') { copyText(licMessage(code, days, dayNum())); } else copyText(code); });
+    r.el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; if (b.dataset.r === 'msg') { copyText(licMessage(code, days, dayNum(), max)); } else copyText(code); });
   };
   s.el.addEventListener('input', e => { if (e.target.id === 'ownFind') $('#ownList', s.el).innerHTML = listHtml(e.target.value); });
   s.el.addEventListener('click', async e => {
@@ -2427,9 +2438,9 @@ function openOwner(onclose) {
         const name = $('#ownNote', s.el).value.trim(); let dev = null;
         if (bind) { dev = b32dec($('#ownDev', s.el).value); if (!dev) { toast('รหัสเครื่องไม่ถูกต้อง ต้องมี 8 ตัวอักษร เช่น K7QM-4TDA'); return; } }
         if (!name && !(await confirmDel('ยังไม่ได้ใส่ชื่อลูกค้า', 'ถ้าไม่ใส่ชื่อ จะค้นหาและดูในหลังบ้านไม่ได้ว่ารหัสนี้ให้ใคร', 'ออกรหัสโดยไม่ใส่ชื่อ'))) { $('#ownNote', s.el).focus(); return; }
-        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur; maxDev = 1; paint(); result(code, days, name);
+        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur, mx = dev ? 1 : maxDev; maxDev = 1; paint(); result(code, days, name, mx);
       }
-      else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day)); }
+      else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day, it.max)); }
       else if (a === 'renew') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; dur = it.days; paint(); $('#ownNote', s.el).value = it.note || ''; s.el.scrollTop = 0; box.scrollIntoView({ block: 'start' }); toast(`ต่ออายุ “${it.note || 'ไม่มีชื่อ'}” เลือกแพ็กเกจแล้วกด ออกรหัส`); }
     } catch (err) { toast('ทำไม่สำเร็จ: ' + (err.message || err)); }
   });
@@ -2451,7 +2462,7 @@ function openOwner(onclose) {
     dd.addEventListener('click', e => { e.stopPropagation(); const song = curSong(); if (!song) return; if (DOT.off.has(song.id)) DOT.off.delete(song.id); else DOT.off.add(song.id); dotPaint(); }); }
   sv.id = 'annsvg'; $('#inner').append(sv); { const sn = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sn.id = 'annsvgn'; $('#inner').append(sn); } $('#pg').addEventListener('load', () => { measureDark(); annRender(); }); buildEtb(); }
   wishLoad(); aliasLoad();
-  applyTop(); loadState(); renderAll(); chromeArm(); ownerCheck().then(() => { licCheck(true); licSync().then(r => { if (r) licCheck(true); }); setTimeout(maybeWelcome, 700); }); { let away = 0; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') away = Date.now(); else if (away && Date.now() - away > LIC.AWAY) { away = 0; licCheck(true); licSync().then(r => { if (r) licCheck(true); }); } else licCheck(false); }); }
+  applyTop(); loadState(); renderAll(); chromeArm(); ownerCheck().then(() => { licCheck(true); licSync().then(r => { if (r) licCheck(true); }); setTimeout(maybeWelcome, 700); setInterval(() => { if (document.visibilityState === 'visible') licSync().then(r => { if (r) licCheck(false); }); }, 10 * 60000); }); { let away = 0; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') away = Date.now(); else if (away && Date.now() - away > LIC.AWAY) { away = 0; licCheck(true); licSync().then(r => { if (r) licCheck(true); }); } else licCheck(false); }); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   window.__sheet = { S, DB, CROP, inkBox, ANN, play, showPage, shareScores, lic: { ownerCreate, ownerIssue, licStatus, licRedeem, dayNum, devId, b32dec, b32enc, apiCall, licSync, openUsers } };
 })();
