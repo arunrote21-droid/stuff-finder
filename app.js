@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-16-a';
+const BUILD = 'sheet-2026-12-16-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2337,7 +2337,7 @@ async function ownerCreate() {
   localStorage.setItem(LIC.OWNER, JSON.stringify({ priv, pub })); return pub;
 }
 const BONUS_DAYS = { 30: 2, 90: 2, 180: 2, 365: 2 }; // a quiet gift on every sold plan: it is inside the code, never mentioned to the customer
-async function ownerIssue(days, note, redeemDays = 90, dev = null, maxDev = 2) { // dev: 5 bytes = the customer's device, or null for a code that works on any device
+async function ownerIssue(days, note, redeemDays = 90, dev = null, maxDev = 1) { // dev: 5 bytes = the customer's device, or null for a code that works on any device
   const o = ownerGet(); if (!o) throw new Error('ยังไม่ได้ตั้งเครื่องเจ้าของ');
   const key = await licSubtle().importKey('jwk', o.priv, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const real = days + (BONUS_DAYS[days] || 0), by = dayNum(), p = new Uint8Array(dev ? 13 : 8); p[0] = dev ? 4 : 3; if (dev) p.set(dev, 8); p[1] = by & 255; p[2] = (by >> 8) & 255; p[3] = real & 255; p[4] = (real >> 8) & 255; p.set(crypto.getRandomValues(new Uint8Array(3)), 5);
@@ -2381,9 +2381,9 @@ function openOwner(onclose) {
       <details class="oopt"><summary>ตัวเลือกเพิ่มเติม (ผูกเครื่อง${LIC.API ? ' · จำนวนเครื่อง' : ''})</summary>
         <div class="pills" id="ownBind" style="margin-top:8px"><button type="button" data-b="0" class="on">ใช้ได้ทุกเครื่อง (ปกติ)</button><button type="button" data-b="1">ผูกกับเครื่องเดียว</button></div>
         <input class="field" id="ownDev" placeholder="รหัสเครื่องของลูกค้า เช่น K7QM-4TDA" maxlength="12" autocapitalize="characters" spellcheck="false" style="margin-top:8px;display:none">
-        ${LIC.API ? '<p class="sub" style="margin:10px 0 4px">ใช้ได้กี่เครื่อง</p><div class="pills" id="ownMax"><button type="button" data-m="1">1 เครื่อง</button><button type="button" data-m="2" class="on">2 เครื่อง</button><button type="button" data-m="3">3 เครื่อง</button></div>' : ''}
+        ${LIC.API ? '<p class="sub" style="margin:10px 0 4px">ใช้ได้กี่เครื่อง</p><div class="pills" id="ownMax"><button type="button" data-m="1" class="on">1 เครื่อง</button><button type="button" data-m="2">2 เครื่อง</button><button type="button" data-m="3">3 เครื่อง</button></div>' : ''}
       </details>
-      <button class="btn obig" data-o="issue">ออกรหัส</button>
+      <button class="btn obig" data-o="issue">ออกรหัส</button><p class="sub" id="ownMaxNote" style="text-align:center;margin:4px 0 0">รหัสนี้ใช้ได้ 1 เครื่อง</p>
       <h3 style="margin-top:20px">รหัสที่เคยออก (${n})</h3>
       ${n > 4 ? '<input class="field" id="ownFind" placeholder="ค้นหาชื่อลูกค้า" autocomplete="off" style="margin:6px 0">' : ''}
       <div class="ownlist" id="ownList">${listHtml('')}</div>
@@ -2397,7 +2397,7 @@ function openOwner(onclose) {
         <h3 style="margin-top:16px">ใช้กุญแจสำรองแทน</h3><p class="sub">ถ้ากุญแจในเครื่องนี้ไม่ใช่ของแอป (เช่นสร้างผิดครั้ง) วางกุญแจสำรองที่เก็บไว้ที่นี่</p><textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o sm" data-o="imp" style="margin-top:8px">ใช้กุญแจสำรองนี้</button>
       </details>`;
   };
-  let dur = 30, bind = false, maxDev = 2;
+  let dur = 30, bind = false, maxDev = 1;
   const s = sheet('<div id="ownBox"></div>', { onclose }), box = $('#ownBox', s.el); paint();
   const result = (code, days, name) => {
     const r = sheet(`<h3>ออกรหัสแล้ว ✓</h3><p class="sub"><b>${esc(name || '(ไม่ได้ใส่ชื่อ)')}</b> · ${durName(days)} · ใช้ได้ถึง ${dayStr(dayNum() + days - 1)} (นับจากวันนี้)</p>
@@ -2410,7 +2410,7 @@ function openOwner(onclose) {
   s.el.addEventListener('input', e => { if (e.target.id === 'ownFind') $('#ownList', s.el).innerHTML = listHtml(e.target.value); });
   s.el.addEventListener('click', async e => {
     const bd = e.target.closest('#ownBind [data-b]'); if (bd) { bind = bd.dataset.b === '1'; s.el.querySelectorAll('#ownBind [data-b]').forEach(b => b.classList.toggle('on', b === bd)); $('#ownDev', s.el).style.display = bind ? '' : 'none'; return; }
-    const mx = e.target.closest('#ownMax [data-m]'); if (mx) { maxDev = +mx.dataset.m; s.el.querySelectorAll('#ownMax [data-m]').forEach(b => b.classList.toggle('on', b === mx)); return; }
+    const mx = e.target.closest('#ownMax [data-m]'); if (mx) { maxDev = +mx.dataset.m; s.el.querySelectorAll('#ownMax [data-m]').forEach(b => b.classList.toggle('on', b === mx)); const nt = $('#ownMaxNote', s.el); if (nt) nt.textContent = `รหัสนี้ใช้ได้ ${maxDev} เครื่อง`; return; }
     const d = e.target.closest('[data-d]'); if (d && d.closest('#ownBox')) { dur = +d.dataset.d; s.el.querySelectorAll('#ownBox [data-d]').forEach(b => b.classList.toggle('on', +b.dataset.d === dur)); return; }
     const a = e.target.closest('[data-o]')?.dataset.o; if (!a) return;
     try {
@@ -2427,7 +2427,7 @@ function openOwner(onclose) {
         const name = $('#ownNote', s.el).value.trim(); let dev = null;
         if (bind) { dev = b32dec($('#ownDev', s.el).value); if (!dev) { toast('รหัสเครื่องไม่ถูกต้อง ต้องมี 8 ตัวอักษร เช่น K7QM-4TDA'); return; } }
         if (!name && !(await confirmDel('ยังไม่ได้ใส่ชื่อลูกค้า', 'ถ้าไม่ใส่ชื่อ จะค้นหาและดูในหลังบ้านไม่ได้ว่ารหัสนี้ให้ใคร', 'ออกรหัสโดยไม่ใส่ชื่อ'))) { $('#ownNote', s.el).focus(); return; }
-        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur; maxDev = 2; paint(); result(code, days, name);
+        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur; maxDev = 1; paint(); result(code, days, name);
       }
       else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day)); }
       else if (a === 'renew') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; dur = it.days; paint(); $('#ownNote', s.el).value = it.note || ''; s.el.scrollTop = 0; box.scrollIntoView({ block: 'start' }); toast(`ต่ออายุ “${it.note || 'ไม่มีชื่อ'}” เลือกแพ็กเกจแล้วกด ออกรหัส`); }
