@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-11-a';
+const BUILD = 'sheet-2026-12-12-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -82,7 +82,10 @@ function rememberPos() {
   const o = SETPOS[x.id]; if (o && o.s === song && o.p === S.page && o.i === S.cur) return;
   SETPOS[x.id] = { s: song, i: S.cur, p: S.page }; try { localStorage.setItem(POSKEY, JSON.stringify(SETPOS)); } catch { /* storage blocked */ }
 }
-const saveState = () => { syncSet(); rememberPos(); try { localStorage.setItem(STATEKEY, JSON.stringify({ queue: S.queue, cur: S.cur, page: S.page, setName: S.setName })); } catch { /* storage blocked */ } };
+const DOCPOS_KEY = 'sheet:docpos'; let DOCPOS = {}; try { DOCPOS = JSON.parse(localStorage.getItem(DOCPOS_KEY) || '{}') || {}; } catch { DOCPOS = {}; }
+function rememberDoc() { const x = S.songs.get(S.queue[S.cur]); if (!x || !x.doc || DOCPOS[x.id] === S.page) return; DOCPOS[x.id] = S.page; try { localStorage.setItem(DOCPOS_KEY, JSON.stringify(DOCPOS)); } catch { /* storage blocked */ } }
+const docPage = x => (x && x.doc && DOCPOS[x.id] != null ? Math.min(Math.max(0, DOCPOS[x.id] | 0), Math.max(0, x.n - 1)) : 0); // a PDF comes back on the page you left it, a song starts on page 1
+const saveState = () => { syncSet(); rememberPos(); rememberDoc(); try { localStorage.setItem(STATEKEY, JSON.stringify({ queue: S.queue, cur: S.cur, page: S.page, setName: S.setName })); } catch { /* storage blocked */ } };
 function loadState() {
   try {
     const v = JSON.parse(localStorage.getItem(STATEKEY) || 'null'); if (!v) return;
@@ -154,7 +157,7 @@ function addToQueue(id, where) {
 }
 function play(i) {
   if (i < 0 || i >= S.queue.length) return;
-  S.cur = i; S.page = 0; resetZoom(); saveState(); renderTop(); renderStrip(); showPage(); scrollToCur(); chromeArm();
+  S.cur = i; S.page = docPage(S.songs.get(S.queue[i])); resetZoom(); saveState(); renderTop(); renderStrip(); showPage(); scrollToCur(); chromeArm();
 }
 function setQueueOrder(ids) { const curId = S.queue[S.cur]; S.queue = ids; S.cur = Math.max(0, ids.indexOf(curId)); saveState(); renderTop(); renderStrip(); }
 function removeFromQueue(i) {
@@ -345,7 +348,7 @@ function renderResults() {
   const slice = list.slice(0, S.shown);
   res.innerHTML = (slice.length ? slice.map(s => {
     const pos = S.queue.indexOf(s.id) + 1;
-    return `<div class="rs" data-id="${s.id}"><div class="rn">${hl(s.name, terms)}<small>${s.n} หน้า${pos ? ` · <span class="inq">อยู่ในคิวลำดับ ${pos}</span>` : ''}</small></div><div class="th"><img alt=""></div><div class="rb"><button data-act="addnext">ถัดไป</button><button class="p" data-act="addend">ท้ายคิว</button></div></div>`;
+    return `<div class="rs" data-id="${s.id}"><div class="rn">${hl(s.name, terms)}<small>${s.n} หน้า${s.doc ? ' · PDF' : ''}${pos ? ` · <span class="inq">อยู่ในคิวลำดับ ${pos}</span>` : ''}</small></div><div class="th"><img alt=""></div><div class="rb"><button data-act="addnext">ถัดไป</button><button class="p" data-act="addend">ท้ายคิว</button></div></div>`;
   }).join('') : `<div class="note">${S.songs.size ? 'ไม่พบเพลงที่ค้นหา ลองพิมพ์ให้สั้นลง' : 'ยังไม่มีเพลง กดปิดแล้วเลือก ☰ → นำเข้าโน้ต'}</div>`)
     + (list.length > S.shown ? `<button class="btn o sm more" data-act="more">แสดงเพิ่ม (อีก ${list.length - S.shown} เพลง)</button>` : '')
     + (list.length ? `<div class="note">${list.length} เพลง</div>` : '');
@@ -565,6 +568,44 @@ function addPagesTo(song) {
   };
   f.click();
 }
+const isPdf = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+let pdfLoading = null;
+function loadPdfLib() { // the PDF reader is only loaded when a PDF is imported (about 1.5 MB, then kept for offline use)
+  if (window.pdfjsLib) return Promise.resolve();
+  return pdfLoading || (pdfLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'pdf.min.js'; sc.onload = () => { try { pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js'; ok(); } catch (e) { pdfLoading = null; no(e); } }; sc.onerror = () => { pdfLoading = null; no(new Error('โหลดตัวอ่าน PDF ไม่ได้ ต้องต่ออินเทอร์เน็ตตอนนำเข้า PDF ครั้งแรก')); }; document.head.append(sc); }));
+}
+async function importPdfs(pdfs) { // returns how many PDFs became songs
+  try { await loadPdfLib(); } catch (err) { toast(err.message || 'โหลดตัวอ่าน PDF ไม่ได้'); return 0; }
+  let cancel = false, made = 0, pages = 0;
+  const s = sheet(`<h3>กำลังแปลง PDF</h3><p class="sub" id="pdn">เตรียมไฟล์…</p><div class="bar"><i id="pdb"></i></div><p class="sub">แปลงเป็นรูปในเครื่องของคุณ ไม่อัปโหลด อย่าปิดแอประหว่างแปลง</p><button class="btn o" id="pdc" style="width:100%">ยกเลิก</button>`, { onclose: () => { cancel = true; } });
+  $('#pdc', s.el).onclick = () => { cancel = true; };
+  const set = (t, f) => { if (!s.el.isConnected) return; $('#pdn', s.el).textContent = t; $('#pdb', s.el).style.width = Math.round(f * 100) + '%'; };
+  try {
+    for (let fi = 0; fi < pdfs.length && !cancel; fi++) {
+      const f = pdfs[fi], label = `${f.name.slice(0, 40)}${pdfs.length > 1 ? ` (${fi + 1}/${pdfs.length})` : ''}`; set(label + ' · กำลังเปิด…', 0);
+      let doc; try { doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; }
+      catch (err) { toast(err && err.name === 'PasswordException' ? `“${f.name}” ตั้งรหัสผ่านไว้ เปิดไม่ได้` : `เปิด “${f.name}” ไม่ได้`); continue; }
+      const n = doc.numPages;
+      if (n > 250 && !(await confirmDel(`“${f.name}” มี ${n} หน้า`, 'แปลงนานและใช้พื้นที่เครื่องมาก (หน้าละประมาณ 200–500 KB)', 'แปลงต่อ'))) { doc.destroy(); continue; }
+      const blobs = [];
+      for (let p = 1; p <= n && !cancel; p++) {
+        const page = await doc.getPage(p), v1 = page.getViewport({ scale: 1 }), sc = Math.min(3, 2200 / Math.max(v1.width, v1.height)), vp = page.getViewport({ scale: sc });
+        const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: g, viewport: vp }).promise;
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8)); c.width = c.height = 0; page.cleanup(); if (!blob) throw new Error('แปลงหน้า ' + p + ' ไม่ได้');
+        blobs.push(blob); set(`${label} · หน้า ${p}/${n}`, (fi + p / n) / pdfs.length); await sleep(0);
+      }
+      doc.destroy(); if (cancel) break;
+      let name = nfc(noExt(f.name)).trim() || 'PDF'; const have = new Set([...S.songs.values()].map(x => nfc(x.name).toLowerCase()));
+      if (have.has(name.toLowerCase())) { let k = 2; while (have.has((name + ' (' + k + ')').toLowerCase())) k++; name += ' (' + k + ')'; }
+      const song = { id: uid(), name, n: blobs.length, created: Date.now(), bytes: blobs.reduce((a, b) => a + b.size, 0), doc: true };
+      await DB.putSong(song, blobs); S.songs.set(song.id, song); made++; pages += song.n; logEv(`นำเข้า PDF ${name} ${song.n} หน้า`);
+    }
+  } catch (err) { toast('แปลง PDF ไม่สำเร็จ: ' + (err.message || err)); }
+  cancel = true; s.close(); renderAll(); navigator.storage?.persist?.();
+  if (made) toast(`นำเข้า PDF ${made} ไฟล์ (${pages} หน้า) แล้ว แตะ ＋ เพื่อเรียกใช้ · เปิดกลับมาจะอยู่หน้าที่ค้างไว้`);
+  return made;
+}
 async function importImageGroup(list, nameIn) { // one song from these pictures (in this order); returns the song
   const q = QUALITY.normal, blobs = []; for (const f of list) blobs.push(await shrink(new Uint8Array(await f.arrayBuffer()), f.name, q));
   let name = nfc(nameIn || noExt(list[0].name)).trim() || 'ไม่มีชื่อ'; const have = new Set([...S.songs.values()].map(x => nfc(x.name).toLowerCase()));
@@ -574,6 +615,7 @@ async function importImageGroup(list, nameIn) { // one song from these pictures 
 }
 async function quickImport(files) {
   logEv('นำเข้า ' + files.length + ' ไฟล์');
+  { const pdfs = files.filter(isPdf); if (pdfs.length) { files = files.filter(f => !isPdf(f)); await importPdfs(pdfs); if (!files.length) return; } }
   const isZip = f => /\.zip$/i.test(f.name) || f.type.includes('zip');
   if (files.some(isZip) || !files.every(f => IMG_EXT.test(f.name) || f.type.startsWith('image/'))) { // zip (or mixed): same engine as the menu import, started for you
     openImport(); const s = S.importSheet; await scanFiles(files, s);
@@ -644,6 +686,7 @@ function openSplitImport(list) {
   };
 }
 async function scanFiles(files, s) {
+  { const pdfs = files.filter(isPdf); if (pdfs.length) { files = files.filter(f => !isPdf(f)); s.close(); await importPdfs(pdfs); if (!files.length) return; openImport(); s = S.importSheet; } }
   const body = $('#impBody', s.el); body.innerHTML = '<p class="sub"><span class="spin"></span> กำลังอ่านรายการ…</p>';
   const entries = [], skipped = [], zips = []; let setsJson = null, annJson = null;
   try {
@@ -2092,6 +2135,7 @@ function wireCopy(root) { const b = $('.hcopy', root); if (b) b.onclick = async 
 const ADD_HTML = `<ul class="hlist">
   <li><b>รูปจากคลังภาพ หรือไฟล์</b><small>แตะปุ่ม <span class="hk">⤓</span> มุมขวาบน แล้วเลือกรูปหรือไฟล์โน้ตจากเครื่อง</small></li>
   <li><b>เลือกหลายรูปพร้อมกัน แอปถามว่าจะนำเข้าแบบไหน</b><small>“แยกเป็นเพลงละ 1 รูป” ตั้งชื่อแต่ละเพลง และรวมรูปที่เป็นเพลงเดียวกันได้ หรือ “รวมเป็นเพลงเดียว” เรียงหน้าตามชื่อไฟล์ ถ้าชื่อซ้ำแอปเติม (2) ให้เอง</small></li>
+  <li><b>ไฟล์ PDF = 1 เพลงหลายหน้า</b><small>แอปแปลงทุกหน้าเป็นรูปในเครื่อง (PDF หนา ๆ ใช้เวลาหน่อย) ใส่ในชุดได้ เขียนโน้ตได้ และ <b>เปิดกลับมาจะอยู่หน้าที่ค้างไว้</b> ต้องต่ออินเทอร์เน็ตตอนนำเข้า PDF ครั้งแรก</small></li>
   <li><b>ไฟล์ ZIP = หลายเพลงในครั้งเดียว</b><small>ใส่โน้ตแต่ละเพลงเป็นโฟลเดอร์ ชื่อโฟลเดอร์คือชื่อเพลง แอปจะแยกให้เอง และให้ดูรายการก่อนนำเข้า</small></li>
   <li><b>มีไฟล์ชื่อเพลงอยู่แล้ว เข้าได้เลย ไม่ต้องตั้งชื่อ</b><small>ถ้าอยากเปลี่ยนชื่อทีหลัง: เมนู → จัดการเพลง หรือกดค้างที่ชื่อเพลงในผลค้นหา</small></li>
   <li><b>โน้ตอยู่ในเครื่องคุณเท่านั้น</b><small>ไม่อัปโหลดขึ้นเซิร์ฟเวอร์ อยากเก็บกันหาย: เมนู → สำรองข้อมูล</small></li></ul>`;
