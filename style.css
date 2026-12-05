@@ -740,3 +740,5 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 .ocard .oact2{display:none;gap:6px;padding:0 12px 12px;flex-wrap:wrap}.ocard.open .oact2{display:flex}.ocard .oact2 .btn{flex:1;white-space:nowrap}
 .oact2 .btn.warn{background:rgba(248,113,113,.18);border-color:#f87171;color:#fca5a5}
 #ownBox{min-height:68vh}
+
+#ownBox .ownlist{max-height:none;overflow:visible}

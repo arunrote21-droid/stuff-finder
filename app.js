@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-17-c';
+const BUILD = 'sheet-2026-12-17-d';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2385,7 +2385,7 @@ function openOwner(onclose) {
   const rowHtml = (x, i) => {
     const st = statusOf(x), sv = svInfo(x);
     const dv = sv ? `<small>📱 ใช้อยู่ ${sv.devs}/${sv.max || '∞'} เครื่อง${sv.ever > sv.devs ? ` · เคยใช้ ${sv.ever} เครื่อง` : ''} · เปิดล่าสุด ${sv.last != null ? esc(dayStr(sv.last)) : 'ยังไม่เคย'}</small>` : '';
-    return `<div class="ocard ${st.k}" data-i="${i}"><div class="ohd"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small>${dv}</div><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact2"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button>${x.stop ? `<button class="btn o sm" data-o="stop" data-i="${i}">เปิดใช้อีกครั้ง</button>` : `<button class="btn o sm stp" data-o="stop" data-i="${i}">หยุดใช้รหัส</button>`}</div></div>`;
+    return `<div class="ocard ${st.k}" data-i="${i}"><div class="ohd"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small>${dv}</div><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact2"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button>${x.stop ? `<button class="btn o sm" data-o="stop" data-i="${i}">เปิดใช้อีกครั้ง</button>` : `<button class="btn o sm stp" data-o="stop" data-i="${i}">หยุดใช้รหัส</button>`}<button class="btn o sm stp" data-o="del" data-i="${i}">ลบ</button></div></div>`;
   };
   const FLT = [['all', 'ทั้งหมด'], ['ok', 'ใช้อยู่'], ['soon', 'ใกล้หมด'], ['end', 'หมดอายุ'], ['stop', 'หยุดใช้']];
   const inFlt = (k, f) => f === 'all' || (f === 'ok' ? k === 'ok' || k === 'soon' : k === f);
@@ -2497,6 +2497,17 @@ function openOwner(onclose) {
         if (!r || !r.ok) { toast('ติดต่อหลังบ้านไม่ได้ ลองใหม่อีกครั้ง'); return; }
         const list = ISS(); list[i].stop = resume ? 0 : 1; localStorage.setItem(LIC.ISSUED, JSON.stringify(list)); refreshCust();
         toast(resume ? 'เปิดใช้รหัสอีกครั้งแล้ว' : 'หยุดใช้รหัสนี้แล้ว (เครื่องลูกค้าจะใช้ไม่ได้ภายในไม่กี่นาที)');
+      }
+      else if (a === 'del') {
+        const i = +e.target.closest('[data-i]').dataset.i, it = ISS()[i]; if (!it) return;
+        const canStop = LIC.API && it.max && !it.stop, nm = it.note || 'ไม่ได้ใส่ชื่อ';
+        const text = canStop ? 'ลบแล้วกู้คืนไม่ได้ · ถ้าเลือก “ลบออกจากรายการเฉยๆ” ลูกค้ายังใช้รหัสนี้ต่อได้ ถ้าไม่อยากให้ใช้ต่อ เลือก “หยุดใช้แล้วลบ”'
+          : it.stop ? 'ลบแล้วกู้คืนไม่ได้ · รหัสนี้ถูกหยุดใช้ไปแล้ว' : 'ลบแล้วกู้คืนไม่ได้ · รหัสนี้ออกก่อนมีหลังบ้าน จึงหยุดใช้ไม่ได้ ลบออกจากรายการแล้วลูกค้ายังใช้รหัสนี้ต่อได้';
+        const pick = await ask({ title: `ลบรหัสของ “${nm}”?`, text, buttons: [...(canStop ? [{ label: 'หยุดใช้แล้วลบ', value: 'stop', cls: 'bad' }, { label: 'ลบออกจากรายการเฉยๆ', value: 'keep', cls: 'o' }] : [{ label: 'ลบออกจากรายการ', value: 'keep', cls: 'bad' }]), { label: 'ยกเลิก', value: null, cls: 'o' }] });
+        if (!pick) return;
+        if (pick === 'stop') { const r = await apiCall('/revoke', { cid: cidOf(it), revoked: 1 }, true); if (!r || !r.ok) { toast('หยุดใช้รหัสไม่สำเร็จ (ติดต่อหลังบ้านไม่ได้) ยังไม่ได้ลบ'); return; } }
+        const list = ISS(); list.splice(i, 1); localStorage.setItem(LIC.ISSUED, JSON.stringify(list)); refreshCust();
+        toast(pick === 'stop' ? 'หยุดใช้และลบรหัสแล้ว' : 'ลบออกจากรายการแล้ว');
       }
       else if (a === 'renew') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; dur = it.days; tab = 'issue'; paint(); $('#ownNote', s.el).value = it.note || ''; s.el.scrollTop = 0; box.scrollIntoView({ block: 'start' }); toast(`ต่ออายุ “${it.note || 'ไม่มีชื่อ'}” เลือกแพ็กเกจแล้วกด ออกรหัส`); }
     } catch (err) { toast('ทำไม่สำเร็จ: ' + (err.message || err)); }
