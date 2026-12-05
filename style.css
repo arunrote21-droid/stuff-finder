@@ -742,3 +742,7 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 #ownBox{min-height:68vh}
 
 #ownBox .ownlist{max-height:none;overflow:visible}
+
+.phqr{width:min(78vw,300px);aspect-ratio:1;margin:8px auto 12px;background:#fff;border-radius:14px;padding:6px;display:grid;place-items:center}.phqr svg{width:100%;height:100%;display:block}
+.phst{margin-top:8px}
+.licpay .lcic{display:none}

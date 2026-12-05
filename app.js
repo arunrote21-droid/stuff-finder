@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-17-d';
+const BUILD = 'sheet-2026-12-18-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2117,6 +2117,7 @@ function licPage(pfx, collapsed) {
   const code = `<textarea id="${pfx}c" rows="3" placeholder="วางรหัสปลดล็อกที่นี่" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><div id="${pfx}m" class="licm"></div>
     <div class="licrow"><button class="btn o" id="${pfx}paste">วางรหัส</button><button class="btn" id="${pfx}go">ใส่รหัส</button></div>`;
   const tick = '<i class="tk"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>';
+  const qrIc = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h3v3h-3zm5 0h3v3h-3zm-5 5h3v3h-3zm5 0h3v3h-3z" fill="currentColor"/></svg>';
   const chat = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3C6.5 3 2 6.6 2 11c0 2.6 1.6 4.9 4 6.3-.1.9-.5 2.3-1.4 3.2 0 0 2.6-.2 4.3-1.5.9.2 1.9.3 3.1.3 5.5 0 10-3.6 10-8.3S17.5 3 12 3z" fill="currentColor"/></svg>';
   return `<div class="licpitch"><div class="licben">
       <div>${tick}<span><b>เปิดเพลงต่อไปได้ทันที</b> โดยไม่ต้องปิดเพลงที่กำลังเล่นอยู่</span></div>
@@ -2124,13 +2125,29 @@ function licPage(pfx, collapsed) {
       <div>${tick}<span><b>ปัดเปลี่ยนหน้าและเพลงลื่นกลางเวที</b> ใช้ได้โดยไม่ต้องต่อเน็ต</span></div></div>
     <div class="licsec">เลือกแพ็กเกจ</div>
     ${plansHTML(2)}
-    <button class="btn licline" id="${pfx}line"><span class="lcic">${chat}</span><span class="lctx"></span></button>
-    <button class="btn o licpay" id="${pfx}pay">ไม่มี LINE หรือเปิดไม่ได้? ชำระด้วย QR ในแอปนี้</button>
+    ${IS_PHONE ? `<button class="btn licline" id="${pfx}line"><span class="lcic">${chat}</span><span class="lctx"></span></button>
+    <button class="btn o licpay" id="${pfx}qr"><span class="lctx"></span></button>` : `<button class="btn licline" id="${pfx}qr"><span class="lcic">${qrIc}</span><span class="lctx"></span></button>
+    <button class="btn o licpay" id="${pfx}line"><span class="lctx"></span></button>`}
+    <button class="btn o licpay" id="${pfx}pay">ชำระด้วย QR โอนเงินในแอปนี้ (ไม่ผ่าน LINE)</button>
     <button class="lichop" id="${pfx}jump" type="button">มีรหัสแล้ว? <u>ไปที่ช่องใส่รหัส ↓</u></button>
     <p class="lictrust">โน้ตของคุณอยู่ในเครื่องนี้ ไม่อัปโหลดขึ้นเซิร์ฟเวอร์<br>ใช้ได้ถึงวันครบกำหนด ไม่มีการต่ออายุอัตโนมัติ</p>
     <div class="licsec">ขั้นตอนการสมัคร</div>
-    <ol class="licsteps"><li><span>1</span>เลือกแพ็กเกจ แล้วกด “แจ้งซื้อทาง LINE” จะได้ QR โอนเงินกลับมา</li><li><span>2</span>โอนเงิน แล้วส่งสลิปมาในแชต</li><li><span>3</span>รับ <b>รหัสปลดล็อก</b> กลับมา</li><li><span>4</span>วางรหัสในช่องด้านล่าง ใช้งานต่อได้ทันที</li></ol>
+    <ol class="licsteps"><li><span>1</span>เลือกแพ็กเกจ แล้วแจ้งซื้อทาง LINE (ถ้าเครื่องนี้ไม่มี LINE ให้โทรศัพท์สแกน QR) จะได้ QR โอนเงินกลับมา</li><li><span>2</span>โอนเงิน แล้วส่งสลิปมาในแชต</li><li><span>3</span>รับ <b>รหัสปลดล็อก</b> กลับมา</li><li><span>4</span>วางรหัสในช่องด้านล่าง ใช้งานต่อได้ทันที</li></ol>
     <div class="lichave" id="${pfx}have"><div class="lhh"><span class="lhk"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 14a4 4 0 1 1 3.9-4.9H22v3h-2v2.5h-3V12h-2.1A4 4 0 0 1 7 14zm0-5.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" fill="currentColor"/></svg></span><div><b>ได้รับรหัสแล้ว? วางรหัสที่นี่</b><small>รหัสเป็นข้อความยาว ๆ ที่ได้ในแชต คัดลอกมา แล้วกด “วางรหัส”</small></div></div>${code}</div>`;
+}
+const IS_PHONE = /iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent); // an iPad or a computer usually has no LINE: it offers a QR for the customer's phone instead
+let qrLoading = null; const qrLoad = () => window.qrcode ? Promise.resolve() : qrLoading || (qrLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'qrcode.js'; sc.onload = ok; sc.onerror = () => { qrLoading = null; no(new Error('qr')); }; document.head.append(sc); }));
+const lineLink = text => { const L = LIC.LINE; return L.oa ? `https://line.me/R/oaMessage/${L.id}/?${encodeURIComponent(text)}` : `https://line.me/ti/p/~${L.id.replace(/^@/, '')}`; };
+async function phoneQr(p, onHave) { // a QR for the customer's phone: it opens the LINE chat with the order message ready to send
+  const text = `ซื้อโน้ตเนตร ${p.name} ${p.price} บาท`, url = lineLink(text);
+  const s = sheet(`<h3>ซื้อแพ็กเกจ ${p.name} · ${p.price} บาท</h3><p class="sub">ให้โทรศัพท์ที่มี LINE สแกน QR นี้ด้วยกล้องปกติ</p><div class="phqr" id="phqr"><span class="spin"></span></div>
+    <ol class="licsteps phst"><li><span>1</span>สแกน QR ด้วยกล้องโทรศัพท์ แตะลิงก์ที่ขึ้นมา LINE จะเปิดแชต “โน้ตเนตร” พร้อมข้อความ แล้วกดส่ง</li><li><span>2</span>ระบบจะส่ง QR โอนเงินกลับมาในแชต โอนเงินตามยอด ${p.price} บาท</li><li><span>3</span>โอนเสร็จแล้ว ส่ง <b>รูปสลิป</b> ในแชตเดิม</li><li><span>4</span>รอรับ <b>รหัสปลดล็อก</b> ในแชต (เป็นข้อความยาว ๆ) แตะค้างที่ข้อความแล้วเลือก คัดลอก</li><li><span>5</span>นำรหัสมาใส่ในเครื่องนี้:<br>• ถ้าโทรศัพท์กับเครื่องนี้ใช้ Apple ID เดียวกัน คัดลอกบนโทรศัพท์แล้ววางที่นี่ได้เลย<br>• ถ้าไม่ใช่ ส่งรหัสเข้า AirDrop หรืออีเมลของตัวเอง แล้วเปิดบนเครื่องนี้ คัดลอกมาวาง</li></ol>
+    <p class="sub" style="font-size:.82rem">ไม่ต้องรีบ ใส่รหัสทีหลังได้ วันนับจากวันที่ออกรหัส ถ้าสแกนไม่ได้ กด “คัดลอกลิงก์” แล้วส่งไปที่โทรศัพท์</p>
+    <div class="row2"><button class="btn o" data-q="cp">คัดลอกลิงก์</button><button class="btn" data-q="have">ได้รหัสแล้ว ไปใส่รหัส</button></div>`);
+  s.el.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return; if (b.dataset.q === 'cp') copyText(url); else { s.close(); onHave?.(); } });
+  if (document.getElementById('lic')) { s.scrim.style.zIndex = 10001; document.body.append(s.scrim); }
+  try { await qrLoad(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('#phqr', s.el).innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }); }
+  catch { $('#phqr', s.el).innerHTML = '<p class="sub">สร้าง QR ไม่ได้ (ต้องมีอินเทอร์เน็ตครั้งแรก) กด “คัดลอกลิงก์” แล้วส่งไปที่โทรศัพท์แทน</p>'; }
 }
 function payPlan(p) { // the owner's PromptPay QR with the amount in it, plus where to send the slip when LINE cannot be opened
   const f = planInfo(p);
@@ -2150,9 +2167,11 @@ async function lineOpen(text) {
 }
 function licWire(root, pfx, onOk) {
   let sel = 2; const btn = $('#' + pfx + 'line', root);
-  const paintBtn = () => { const p = LIC.PLANS[sel]; btn.querySelector('.lctx').textContent = `แจ้งซื้อแพ็กเกจ ${p.name} · ${p.price} บาท ทาง LINE`; root.querySelectorAll('.plan').forEach((b, i) => b.classList.toggle('on', i === sel)); };
+  const qbtn = $('#' + pfx + 'qr', root);
+  const paintBtn = () => { const p = LIC.PLANS[sel]; btn.querySelector('.lctx').textContent = IS_PHONE ? `แจ้งซื้อแพ็กเกจ ${p.name} · ${p.price} บาท ทาง LINE` : 'เครื่องนี้มี LINE? เปิด LINE เลย'; qbtn.querySelector('.lctx').textContent = IS_PHONE ? 'ไม่มี LINE ในเครื่องนี้? ให้โทรศัพท์สแกน QR' : `ซื้อ ${p.name} · ${p.price} บาท · ให้โทรศัพท์สแกน QR`; root.querySelectorAll('.plan').forEach((b, i) => b.classList.toggle('on', i === sel)); };
   root.querySelectorAll('.plan').forEach(b => b.addEventListener('click', () => { sel = +b.dataset.p; paintBtn(); }));
   $('#' + pfx + 'pay', root).addEventListener('click', () => payPlan(LIC.PLANS[sel]));
+  qbtn.addEventListener('click', () => phoneQr(LIC.PLANS[sel], () => $('#' + pfx + 'jump', root).click()));
   btn.addEventListener('click', () => { const p = LIC.PLANS[sel]; lineOpen(`ซื้อโน้ตเนตร ${p.name} ${p.price} บาท`); }); // short and exact: it is also the keyword the LINE OA auto-replies to
   $('#' + pfx + 'jump', root).onclick = () => { const h = $('#' + pfx + 'have', root); h.scrollIntoView({ behavior: 'smooth', block: 'center' }); h.classList.remove('pulse'); void h.offsetWidth; h.classList.add('pulse'); };
   const msg = (t, ok) => { const m = $('#' + pfx + 'm', root); m.textContent = t; m.className = 'licm' + (ok ? ' ok' : ''); };
