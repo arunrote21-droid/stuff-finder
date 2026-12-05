@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-14-a';
+const BUILD = 'sheet-2026-12-14-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -233,6 +233,21 @@ function homeZ() { // portrait: the whole page (as always). Landscape: the page 
   return { s: f, tx: -f * c.cl, ty: -f * c.ct, c };
 }
 const zoomed = () => Z.s > Z.home + 0.04;
+const FL = { raf: 0, vx: 0, vy: 0, t: 0 };
+function stopFling() { if (FL.raf) cancelAnimationFrame(FL.raf); FL.raf = 0; }
+function startFling(vx, vy) { // px per ms; friction makes it slow down by itself, an edge stops that direction, a touch stops all of it
+  stopFling(); FL.vx = vx; FL.vy = vy; FL.t = performance.now();
+  const step = now => {
+    const dt = Math.min(40, now - FL.t); FL.t = now; if (dt <= 0) { FL.raf = requestAnimationFrame(step); return; }
+    const ox = Z.tx, oy = Z.ty; Z.tx += FL.vx * dt; Z.ty += FL.vy * dt; clampZ();
+    if (FL.vx && Math.abs(Z.tx - ox) < Math.abs(FL.vx * dt) * 0.5) FL.vx = 0; // hit the side
+    if (FL.vy && Math.abs(Z.ty - oy) < Math.abs(FL.vy * dt) * 0.5) FL.vy = 0; // hit the top or the bottom
+    const k = Math.exp(-dt / 330); FL.vx *= k; FL.vy *= k; applyZoom();
+    if (Math.hypot(FL.vx, FL.vy) < 0.03) { FL.raf = 0; return; }
+    FL.raf = requestAnimationFrame(step);
+  };
+  FL.raf = requestAnimationFrame(step);
+}
 function applyZoom() {
   const img = $('#pg'); img.style.transformOrigin = '0 0'; img.style.willChange = 'transform'; clearTimeout(applyZoom.t); applyZoom.t = setTimeout(() => { img.style.willChange = 'auto'; if (Z.s > 1.05) logEv('ซูม x' + Z.s.toFixed(1)); }, 700);
   const base = cropBase(), z = (Z.s === 1 && !Z.tx && !Z.ty) ? '' : `translate(${Z.tx}px,${Z.ty}px) scale(${Z.s})`;
@@ -248,9 +263,9 @@ function clampZ() {
   Z.tx = ax > bx ? (ax + bx) / 2 : Math.min(bx, Math.max(ax, Z.tx)); Z.ty = ay > by ? (ay + by) / 2 : Math.min(by, Math.max(ay, Z.ty));
 }
 // zoom to scale s2 keeping the page point under (cx, cy) (stage coordinates) where it is
-function zoomAt(s2, cx, cy) { const k = s2 / Z.s; Z.tx = cx - (cx - Z.tx) * k; Z.ty = cy - (cy - Z.ty) * k; Z.s = s2; clampZ(); applyZoom(); }
+function zoomAt(s2, cx, cy) { stopFling(); const k = s2 / Z.s; Z.tx = cx - (cx - Z.tx) * k; Z.ty = cy - (cy - Z.ty) * k; Z.s = s2; clampZ(); applyZoom(); }
 function zanim() { const i = $('#pg'); i.classList.add('zanim'); clearTimeout(zanim.t); zanim.t = setTimeout(() => i.classList.remove('zanim'), 340); }
-function resetZoom() { const hz = homeZ(); Z.home = hz.s; Z.s = hz.s; Z.tx = hz.tx; Z.ty = hz.ty; applyZoom(); }
+function resetZoom() { stopFling(); const hz = homeZ(); Z.home = hz.s; Z.s = hz.s; Z.tx = hz.tx; Z.ty = hz.ty; applyZoom(); }
 
 /* ───────────── rendering ───────────── */
 let imgUrl = null, pageToken = 0; const urlCache = new Map();
@@ -1883,7 +1898,7 @@ let wheelAt = 0;
 document.addEventListener('wheel', e => {
   if (e.ctrlKey || sheetOpen() || typing(e.target) || e.target.closest?.('#res,.sheet,#qwrap')) return;
   if (!curSong() || !e.deltaY) return; e.preventDefault();
-  if (Z.s > 1) { Z.ty -= e.deltaY; clampZ(); applyZoom(); return; }
+  if (Z.s > 1) { stopFling(); Z.ty -= e.deltaY; clampZ(); applyZoom(); return; }
   const now = Date.now(); if (now - wheelAt < 280) return; wheelAt = now; turn(e.deltaY > 0 ? 1 : -1, true);
 }, { passive: false });
 
@@ -1920,6 +1935,7 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
   stage.addEventListener('pointerdown', e => {
     for (const [id, v] of ptrs) if (Date.now() - v.t > 2500) { ptrs.delete(id); logEv('ล้างนิ้วที่ค้าง'); if (!ptrs.size) g = null; } // a finger that never came up must not turn the next swipe into a pinch
     if (e.target.closest('button')) return;
+    stopFling();
     try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (S.edit && ptrs.size === 0) { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: Date.now() }); g = annStart(e) ? { mode: 'draw' } : null; return; }
     if (S.edit && ptrs.size === 1) annCancel();
@@ -1935,6 +1951,7 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
       Z.tx += m.x - g.mx; Z.ty += m.y - g.my; clampZ(); applyZoom(); g.d = m.d; g.mx = m.x; g.my = m.y; g.moved = true;
     } else if (g.mode === 'one') {
       const dx = e.clientX - g.x0, dy = e.clientY - g.y0; if (Math.hypot(dx, dy) > 8) g.moved = true;
+      (g.vs || (g.vs = [])).push({ t: performance.now(), x: e.clientX, y: e.clientY }); if (g.vs.length > 8) g.vs.shift();
       if (Z.s > 1 && g.moved) {
         if (zoomed() || Z.home === 1) { Z.tx = g.tx0 + dx; Z.ty = g.ty0 + dy; clampZ(); applyZoom(); }
         else if (g.vscroll || Math.abs(dy) > Math.abs(dx) * 0.9) { g.vscroll = true; Z.ty = g.ty0 + dy; clampZ(); applyZoom(); } // landscape page-width view: up and down scrolls, left and right still turns the page
@@ -1946,6 +1963,10 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
     if (!g) return;
     if (g.mode === 'draw') { annEnd(); g = null; return; }
     if (g.mode === 'pinch') { if (ptrs.size < 2) { if (Z.s < Z.home * 1.15) { if (zoomed()) zanim(); resetZoom(); } const [rest] = [...ptrs.values()]; g = rest ? { mode: 'one', x0: rest.x, y0: rest.y, tx0: Z.tx, ty0: Z.ty, t: Date.now(), moved: true, ignore: true } : null; } return; }
+    if (g.mode === 'one' && g.moved && (g.vscroll || zoomed()) && g.vs && g.vs.length > 1) { // a quick flick keeps gliding
+      const now = performance.now(), last = g.vs[g.vs.length - 1]; let first = g.vs[0]; for (const q of g.vs) if (now - q.t <= 110) { first = q; break; }
+      const dtv = last.t - first.t; if (now - last.t < 70 && dtv > 8) { let vx = (last.x - first.x) / dtv, vy = (last.y - first.y) / dtv; if (!zoomed() && Z.home > 1) vx = 0; const sp = Math.hypot(vx, vy); if (sp > 0.25) { const cap = Math.min(1, 4 / sp); startFling(vx * cap, vy * cap); } }
+    }
     if (g.ignore) { g = null; return; } // the finger left over after a pinch is not a tap
     if (S.edit) { g = null; return; }
     const dx = pt.x - g.x0, dy = pt.y - g.y0, moved = Math.hypot(dx, dy), r = rel(), x = (pt.x - r.left) / r.width, cx = pt.x - r.left, cy = pt.y - r.top, quick = Date.now() - g.t < 600, vs = g.vscroll; g = null;
