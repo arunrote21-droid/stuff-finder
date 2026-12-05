@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-15-a';
+const BUILD = 'sheet-2026-12-16-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2270,7 +2270,7 @@ function openWelcome() {
   paint();
 }
 /* ───────────── optional back office (a Cloudflare Worker, see /server): counts devices, limits a code to N devices, revokes codes ───────────── */
-LIC.API = ''; // the Worker address once it exists. While it is empty the app is fully offline and sends nothing at all
+LIC.API = 'https://notenet-api.arunrote21.workers.dev'; // the Worker address once it exists. While it is empty the app is fully offline and sends nothing at all
 async function apiCall(path, body, asOwner) {
   if (!LIC.API) return null;
   const text = JSON.stringify(body || {}), headers = { 'Content-Type': 'text/plain' };
