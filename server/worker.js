@@ -32,7 +32,7 @@ const DEV = /^[A-Z0-9]{8}$/, CID = /^[A-Za-z0-9_-]{4}$/;
 const int = (v, lo, hi, d) => { v = Math.floor(Number(v)); return Number.isFinite(v) && v >= lo && v <= hi ? v : d; };
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
 
-export async function handle(request, env) {
+async function handle(request, env) {
   const url = new URL(request.url), path = url.pathname;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (request.method !== 'POST') return json({ ok: false }, 405, request, env);
