@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-13-a';
+const BUILD = 'sheet-2026-12-13-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -286,7 +286,7 @@ async function showPage() {
   CROP.manual = !!man; CROP.box = man || box; await annSetPage(song, S.page); if (tok !== pageToken) return;
   if (url) img.src = url; else img.removeAttribute('src');
   applyZoom(); annRender(); dotPaint(); schedulePrep(4000); $('#editBtn').hidden = false; logEv(`เปิด “${song.name.slice(0, 24)}” หน้า ${S.page + 1}/${song.n}`);
-  $('#tPage').hidden = false; $('#tPage').textContent = `หน้า ${S.page + 1}/${song.n}`; $('#zoomBtn').hidden = false; $('#trBtn').hidden = false;
+  $('#tPage').hidden = false; $('#tPage').textContent = `หน้า ${S.page + 1}/${song.n}`; $('#zoomBtn').hidden = false; $('#trBtn').hidden = !song.doc;
   $('#dots').innerHTML = song.n < 2 ? '' : song.n <= 8 ? Array.from({ length: song.n }, (_, i) => `<span class="pn ${i === S.page ? 'on' : ''}">${i + 1}</span>`).join('') : `<span class="pn on wide">${S.page + 1} / ${song.n}</span>`;
   tagPaint(); pageBtnsPaint();
   const next = S.songs.get(S.queue[S.cur + 1]);
@@ -348,7 +348,7 @@ function renderResults() {
   const slice = list.slice(0, S.shown);
   res.innerHTML = (slice.length ? slice.map(s => {
     const pos = S.queue.indexOf(s.id) + 1;
-    return `<div class="rs" data-id="${s.id}"><div class="rn">${hl(s.name, terms)}<small>${s.n} หน้า${s.doc ? ' · PDF' : ''}${pos ? ` · <span class="inq">อยู่ในคิวลำดับ ${pos}</span>` : ''}</small></div><div class="th"><img alt=""></div><div class="rb"><button data-act="addnext">ถัดไป</button><button class="p" data-act="addend">ท้ายคิว</button></div></div>`;
+    return `<div class="rs" data-id="${s.id}"><div class="rn">${hl(s.name, terms)}<small>${s.n} หน้า${s.doc ? ' · เอกสาร' : ''}${pos ? ` · <span class="inq">อยู่ในคิวลำดับ ${pos}</span>` : ''}</small></div><div class="th"><img alt=""></div><div class="rb"><button data-act="addnext">ถัดไป</button><button class="p" data-act="addend">ท้ายคิว</button></div></div>`;
   }).join('') : `<div class="note">${S.songs.size ? 'ไม่พบเพลงที่ค้นหา ลองพิมพ์ให้สั้นลง' : 'ยังไม่มีเพลง กดปิดแล้วเลือก ☰ → นำเข้าโน้ต'}</div>`)
     + (list.length > S.shown ? `<button class="btn o sm more" data-act="more">แสดงเพิ่ม (อีก ${list.length - S.shown} เพลง)</button>` : '')
     + (list.length ? `<div class="note">${list.length} เพลง</div>` : '');
@@ -1314,9 +1314,11 @@ function previewSong(x, after) {
     const s = sheet(`<div class="pvh"><b id="pvn"></b><span id="pvi"></span></div><div class="pvb" id="pvb"><img id="pvimg" alt=""></div>
       <div class="row2"><button class="btn o" data-a="prev">‹ ก่อนหน้า</button><button class="btn o" data-a="next">ถัดไป ›</button></div>
       <div class="row2"><button class="btn o" data-a="ren">✎ เปลี่ยนชื่อ</button><button class="btn o" data-a="del" style="color:var(--bad)">🗑 ลบ</button></div>
+      <button class="btn o" data-a="doc" id="pvdoc" style="width:100%;margin-top:6px"></button>
       <button class="btn" data-a="x" style="width:100%;margin-top:6px">ปิด</button>`, { onclose: () => { alive = false; if (url) URL.revokeObjectURL(url); res(); } });
+    const docTxt = () => { $('#pvdoc', s.el).textContent = x.doc ? '📄 เป็นเอกสาร (แตะเพื่อเลิก)' : '📄 ตั้งเป็นเอกสาร (ปุ่มแปล + จำหน้า)'; };
     const show = async () => {
-      $('#pvn', s.el).textContent = x.name; $('#pvi', s.el).textContent = `หน้า ${i + 1}/${x.n}`;
+      docTxt(); $('#pvn', s.el).textContent = x.name; $('#pvi', s.el).textContent = `หน้า ${i + 1}/${x.n}`;
       const b = await DB.page(x.id, i); if (!alive) return; const old = url; url = b ? URL.createObjectURL(b) : null; $('#pvimg', s.el).src = url || ''; if (old) URL.revokeObjectURL(old);
     };
     show();
@@ -1329,6 +1331,7 @@ function previewSong(x, after) {
       else if (a === 'next') { i = Math.min(x.n - 1, i + 1); show(); }
       else if (a === 'prev') { i = Math.max(0, i - 1); show(); }
       else if (a === 'ren') { const n = await askText({ title: 'เปลี่ยนชื่อเพลง', value: x.name, ok: 'บันทึก' }); if (n) { x.name = nfc(n); await DB.putSongMeta(x); $('#pvn', s.el).textContent = x.name; renderAll(); after?.(); } }
+      else if (a === 'doc') { await setDocFlag(x, !x.doc); docTxt(); }
       else if (a === 'del') { if (await delSongAsk(x)) s.close(); }
     });
   });
@@ -1470,11 +1473,17 @@ document.addEventListener('pointerdown', e => {
 });
 /* press & hold a song name (or its picture) in the search list: delete it from the library, rename, or look at it big */
 const RL = { t: 0, x: 0, y: 0, fired: false };
+async function setDocFlag(x, on) { // a document (a PDF, or a photographed exercise book): has the translate button and reopens on the page you left
+  x.doc = on ? true : undefined; if (!on) delete x.doc; await DB.putSongMeta(x);
+  if (on && curSong() === x) { DOCPOS[x.id] = S.page; try { localStorage.setItem(DOCPOS_KEY, JSON.stringify(DOCPOS)); } catch { /* ok */ } }
+  toast(on ? `ตั้ง “${x.name}” เป็นเอกสารแล้ว มีปุ่มแปล และเปิดกลับมาจะอยู่หน้าเดิม` : `เลิกเป็นเอกสาร “${x.name}” แล้ว`); renderAll();
+}
 function resultMenu(row) {
   const x = S.songs.get(row.dataset.id); if (!x) return;
   openPop(row.querySelector('.rn') || row, [
     { ic: '🗑', t: 'ลบออกจากคลัง', s: 'ลบเพลงนี้ถาวร (ไม่ใช่แค่เอาออกจากคิว)', bad: true, fn: async () => { if (await delSongAsk(x)) renderResults(); } },
     { ic: '👁', t: 'ดูภาพใหญ่', s: 'เช็กว่าเป็นเวอร์ชันไหน', fn: () => previewSong(x, renderResults) },
+    { ic: '📄', t: x.doc ? 'เลิกเป็นเอกสาร' : 'ตั้งเป็นเอกสาร', s: x.doc ? 'ไม่มีปุ่มแปลและไม่จำหน้า' : 'มีปุ่มแปล และเปิดกลับมาจะอยู่หน้าที่ค้างไว้ (PDF / หนังสือแบบฝึกหัด)', fn: () => setDocFlag(x, !x.doc).then(() => renderResults()) },
     { ic: '✎', t: 'เปลี่ยนชื่อ', fn: async () => { const n = await askText({ title: 'เปลี่ยนชื่อเพลง', value: x.name, ok: 'บันทึก' }); if (n) { x.name = nfc(n); await DB.putSongMeta(x); renderAll(); } } },
   ]);
 }
