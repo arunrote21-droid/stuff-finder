@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-13-b';
+const BUILD = 'sheet-2026-12-14-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -170,7 +170,7 @@ function removeFromQueue(i) {
 }
 
 /* ───────────── zoom (pinch, drag, double tap) ───────────── */
-const Z = { s: 1, tx: 0, ty: 0 };
+const Z = { s: 1, tx: 0, ty: 0, home: 1 };
 const CROP = { on: (() => { try { return localStorage.getItem('sheet:trim') !== '0'; } catch { return true; } })(), box: null, manual: false, editing: false };
 function cropParams() { // the shift + scale that shows only the inked area of the page, in stage coordinates
   const b = !CROP.editing && (CROP.on || CROP.manual) && CROP.box; if (!b) return null;
@@ -178,7 +178,7 @@ function cropParams() { // the shift + scale that shows only the inked area of t
   const f = Math.min(W / b.ar, H), dw = b.ar * f, dh = f, ox = (W - dw) / 2, oy = (H - dh) / 2;
   const cx = ox + b.x0 * dw, cy = oy + b.y0 * dh, cw = (b.x1 - b.x0) * dw, ch = (b.y1 - b.y0) * dh;
   const s0 = Math.min(W / cw, H / ch);
-  return { s: s0, tx: W / 2 - s0 * (cx + cw / 2), ty: H / 2 - s0 * (cy + ch / 2) };
+  return { s: s0, tx: W / 2 - s0 * (cx + cw / 2), ty: H / 2 - s0 * (cy + ch / 2), w: s0 * cw, h: s0 * ch };
 }
 function cropBase() { const p = cropParams(); return p ? `translate(${p.tx}px,${p.ty}px) scale(${p.s})` : ''; }
 const cropKey = (id, p) => `crop:${id}:${p}`, cropMem = new Map();
@@ -220,22 +220,37 @@ async function inkBox(id, page) {
   bbMem.set(key, box); if (bbMem.size > 300) bbMem.delete(bbMem.keys().next().value);
   return box;
 }
+function contentRect() { // where the page's content sits on the stage before any zoom (stage coordinates)
+  const r = $('#stage').getBoundingClientRect(), W = r.width, H = r.height, img = $('#pg'); if (!W || !H || !img.naturalWidth) return null;
+  const p = cropParams();
+  if (p) return { W, H, cl: W / 2 - p.w / 2, cr: W / 2 + p.w / 2, ct: H / 2 - p.h / 2, cb: H / 2 + p.h / 2 };
+  const ar = img.naturalWidth / img.naturalHeight, f = Math.min(W / ar, H), dw = ar * f, dh = f;
+  return { W, H, cl: (W - dw) / 2, cr: (W + dw) / 2, ct: (H - dh) / 2, cb: (H + dh) / 2 };
+}
+function homeZ() { // portrait: the whole page (as always). Landscape: the page fills the screen width and you scroll up and down.
+  const c = contentRect(); if (!c || CROP.editing || c.W <= c.H * 1.05) return { s: 1, tx: 0, ty: 0, c };
+  const f = c.W / (c.cr - c.cl); if (f < 1.06) return { s: 1, tx: 0, ty: 0, c };
+  return { s: f, tx: -f * c.cl, ty: -f * c.ct, c };
+}
+const zoomed = () => Z.s > Z.home + 0.04;
 function applyZoom() {
   const img = $('#pg'); img.style.transformOrigin = '0 0'; img.style.willChange = 'transform'; clearTimeout(applyZoom.t); applyZoom.t = setTimeout(() => { img.style.willChange = 'auto'; if (Z.s > 1.05) logEv('ซูม x' + Z.s.toFixed(1)); }, 700);
   const base = cropBase(), z = (Z.s === 1 && !Z.tx && !Z.ty) ? '' : `translate(${Z.tx}px,${Z.ty}px) scale(${Z.s})`;
   img.style.transform = (z + ' ' + base).trim();
   for (const sv of [$('#annsvg'), $('#annsvgn')]) if (sv) { sv.style.transformOrigin = '0 0'; sv.style.transform = img.style.transform; }
-  $('#zoomBtn').textContent = Z.s > 1 ? '⤢' : '🔍';
+  $('#zoomBtn').textContent = zoomed() ? '⤢' : '🔍';
 }
 function clampZ() {
-  const r = $('#stage').getBoundingClientRect(); Z.s = Math.min(5, Math.max(1, Z.s));
-  Z.tx = Math.min(0, Math.max(r.width - r.width * Z.s, Z.tx)); Z.ty = Math.min(0, Math.max(r.height - r.height * Z.s, Z.ty));
-  if (Z.s === 1) { Z.tx = 0; Z.ty = 0; }
+  const hz = homeZ(); Z.home = hz.s; const r = $('#stage').getBoundingClientRect();
+  Z.s = Math.min(Math.max(5, hz.s * 2.5), Math.max(hz.s, Z.s));
+  if (hz.s === 1) { Z.tx = Math.min(0, Math.max(r.width - r.width * Z.s, Z.tx)); Z.ty = Math.min(0, Math.max(r.height - r.height * Z.s, Z.ty)); if (Z.s === 1) { Z.tx = 0; Z.ty = 0; } return; }
+  const c = hz.c, ax = c.W - Z.s * c.cr, bx = -Z.s * c.cl, ay = c.H - Z.s * c.cb, by = -Z.s * c.ct; // keep the page's own edges on the screen: no blank space beside or above it
+  Z.tx = ax > bx ? (ax + bx) / 2 : Math.min(bx, Math.max(ax, Z.tx)); Z.ty = ay > by ? (ay + by) / 2 : Math.min(by, Math.max(ay, Z.ty));
 }
 // zoom to scale s2 keeping the page point under (cx, cy) (stage coordinates) where it is
 function zoomAt(s2, cx, cy) { const k = s2 / Z.s; Z.tx = cx - (cx - Z.tx) * k; Z.ty = cy - (cy - Z.ty) * k; Z.s = s2; clampZ(); applyZoom(); }
 function zanim() { const i = $('#pg'); i.classList.add('zanim'); clearTimeout(zanim.t); zanim.t = setTimeout(() => i.classList.remove('zanim'), 340); }
-function resetZoom() { Z.s = 1; Z.tx = 0; Z.ty = 0; applyZoom(); }
+function resetZoom() { const hz = homeZ(); Z.home = hz.s; Z.s = hz.s; Z.tx = hz.tx; Z.ty = hz.ty; applyZoom(); }
 
 /* ───────────── rendering ───────────── */
 let imgUrl = null, pageToken = 0; const urlCache = new Map();
@@ -285,7 +300,8 @@ async function showPage() {
   const [url, box, man] = await Promise.all([pageUrl(song, S.page), CROP.on ? inkBox(song.id, S.page) : null, cropGet(song.id, S.page)]); if (tok !== pageToken) return;
   CROP.manual = !!man; CROP.box = man || box; await annSetPage(song, S.page); if (tok !== pageToken) return;
   if (url) img.src = url; else img.removeAttribute('src');
-  applyZoom(); annRender(); dotPaint(); schedulePrep(4000); $('#editBtn').hidden = false; logEv(`เปิด “${song.name.slice(0, 24)}” หน้า ${S.page + 1}/${song.n}`);
+  try { await img.decode(); } catch { /* shown anyway */ } if (tok !== pageToken) return;
+  if (!zoomed()) resetZoom(); else applyZoom(); annRender(); dotPaint(); schedulePrep(4000); $('#editBtn').hidden = false; logEv(`เปิด “${song.name.slice(0, 24)}” หน้า ${S.page + 1}/${song.n}`);
   $('#tPage').hidden = false; $('#tPage').textContent = `หน้า ${S.page + 1}/${song.n}`; $('#zoomBtn').hidden = false; $('#trBtn').hidden = !song.doc;
   $('#dots').innerHTML = song.n < 2 ? '' : song.n <= 8 ? Array.from({ length: song.n }, (_, i) => `<span class="pn ${i === S.page ? 'on' : ''}">${i + 1}</span>`).join('') : `<span class="pn on wide">${S.page + 1} / ${song.n}</span>`;
   tagPaint(); pageBtnsPaint();
@@ -1513,7 +1529,7 @@ const ACT = {
   setnew: (d, el) => newChipMenu(el),
   web: (d) => openWeb(d.k),
   tr: () => openTranslate(),
-  zoom: () => { zanim(); const r = $('#stage').getBoundingClientRect(); if (Z.s > 1) resetZoom(); else zoomAt(2.2, r.width / 2, r.height / 3); },
+  zoom: () => { zanim(); const r = $('#stage').getBoundingClientRect(); if (zoomed()) resetZoom(); else zoomAt(Math.min(5, Z.home * 2.2), r.width / 2, r.height / 3); },
 };
 document.addEventListener('click', e => {
   if (LP.fired && e.target.closest('#res .rs button[data-act]')) { LP.fired = false; e.preventDefault(); return; }
@@ -1915,22 +1931,26 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
     if (!ptrs.has(e.pointerId) || !g) return; ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: Date.now() });
     if (g.mode === 'draw') { annMove(e); return; }
     if (g.mode === 'pinch' && ptrs.size >= 2) {
-      const m = mid(); zoomAt(Math.min(5, Math.max(1, Z.s * m.d / g.d)), m.x, m.y);
+      const m = mid(); zoomAt(Math.min(Math.max(5, Z.home * 2.5), Math.max(Z.home, Z.s * m.d / g.d)), m.x, m.y);
       Z.tx += m.x - g.mx; Z.ty += m.y - g.my; clampZ(); applyZoom(); g.d = m.d; g.mx = m.x; g.my = m.y; g.moved = true;
     } else if (g.mode === 'one') {
       const dx = e.clientX - g.x0, dy = e.clientY - g.y0; if (Math.hypot(dx, dy) > 8) g.moved = true;
-      if (Z.s > 1 && g.moved) { Z.tx = g.tx0 + dx; Z.ty = g.ty0 + dy; clampZ(); applyZoom(); }
+      if (Z.s > 1 && g.moved) {
+        if (zoomed() || Z.home === 1) { Z.tx = g.tx0 + dx; Z.ty = g.ty0 + dy; clampZ(); applyZoom(); }
+        else if (g.vscroll || Math.abs(dy) > Math.abs(dx) * 0.9) { g.vscroll = true; Z.ty = g.ty0 + dy; clampZ(); applyZoom(); } // landscape page-width view: up and down scrolls, left and right still turns the page
+      }
     }
   });
   const up = e => {
     if (!ptrs.has(e.pointerId)) return; const pt = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
     if (!g) return;
     if (g.mode === 'draw') { annEnd(); g = null; return; }
-    if (g.mode === 'pinch') { if (ptrs.size < 2) { if (Z.s < 1.15) { if (Z.s > 1) zanim(); resetZoom(); } const [rest] = [...ptrs.values()]; g = rest ? { mode: 'one', x0: rest.x, y0: rest.y, tx0: Z.tx, ty0: Z.ty, t: Date.now(), moved: true, ignore: true } : null; } return; }
+    if (g.mode === 'pinch') { if (ptrs.size < 2) { if (Z.s < Z.home * 1.15) { if (zoomed()) zanim(); resetZoom(); } const [rest] = [...ptrs.values()]; g = rest ? { mode: 'one', x0: rest.x, y0: rest.y, tx0: Z.tx, ty0: Z.ty, t: Date.now(), moved: true, ignore: true } : null; } return; }
     if (g.ignore) { g = null; return; } // the finger left over after a pinch is not a tap
     if (S.edit) { g = null; return; }
-    const dx = pt.x - g.x0, dy = pt.y - g.y0, moved = Math.hypot(dx, dy), r = rel(), x = (pt.x - r.left) / r.width, cx = pt.x - r.left, cy = pt.y - r.top, quick = Date.now() - g.t < 600; g = null;
-    if (Z.s < 1.03 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { turn(dx < 0 ? 1 : -1); return; }
+    const dx = pt.x - g.x0, dy = pt.y - g.y0, moved = Math.hypot(dx, dy), r = rel(), x = (pt.x - r.left) / r.width, cx = pt.x - r.left, cy = pt.y - r.top, quick = Date.now() - g.t < 600, vs = g.vscroll; g = null;
+    if (!zoomed() && !vs && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { turn(dx < 0 ? 1 : -1); return; }
+    if (vs) return;
     if (moved >= 12 || !quick) return;
     if (S.searching) { closeSearch(); lastTap = null; lastEdge = null; return; } // tapping the score anywhere closes the search
     const nb = $('#nextSong'), br = nb.hidden ? null : nb.getBoundingClientRect(), onBtn = !!br && pt.x >= br.left && pt.x <= br.right && pt.y >= br.top && pt.y <= br.bottom;
@@ -1940,15 +1960,15 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
       lastCorner = now;
     }
     if ($('#app').classList.contains('reading') && !onBtn && (cy < r.height * 0.1 || cy > r.height * 0.9)) { chromeShow(); return; } // tap the top/bottom edge to bring the bars back
-    if (Z.s < 1.03 && (x > 0.68 || x < 0.32)) { edgeTap(x > 0.5 ? 1 : -1); lastTap = null; }
+    if (!zoomed() && (x > 0.68 || x < 0.32)) { edgeTap(x > 0.5 ? 1 : -1); lastTap = null; }
     else { // middle (or any place while zoomed): one tap folds the bars, a double tap zooms in / back out
-      if (lastTap && Date.now() - lastTap.t < 330 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 40) { lastTap = null; clearTimeout(hideT); zanim(); if (Z.s > 1) resetZoom(); else zoomAt(2.2, cx, cy); }
+      if (lastTap && Date.now() - lastTap.t < 330 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 40) { lastTap = null; clearTimeout(hideT); zanim(); if (zoomed()) resetZoom(); else zoomAt(Math.min(5, Z.home * 2.2), cx, cy); }
       else { lastTap = { t: Date.now(), x: cx, y: cy }; if (FS.on && !$('#app').classList.contains('reading') && curSong()) { clearTimeout(hideT); hideT = setTimeout(() => { if (!S.edit && !S.searching && !document.querySelector('#layer .scrim')) $('#app').classList.add('reading'); }, 340); } }
     }
   };
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); if (!ptrs.size) g = null; });
-  window.addEventListener('resize', () => { clampZ(); applyZoom(); });
-  new ResizeObserver(() => { clampZ(); applyZoom(); annRender(); }).observe(stage);
+  window.addEventListener('resize', () => { if (!zoomed()) resetZoom(); else { clampZ(); applyZoom(); } });
+  new ResizeObserver(() => { if (!zoomed()) resetZoom(); else { clampZ(); applyZoom(); } annRender(); }).observe(stage);
 })();
 // stop the browser from zooming the whole page when pinching on the iPad
 for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault());
