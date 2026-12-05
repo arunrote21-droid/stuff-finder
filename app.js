@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-14-b';
+const BUILD = 'sheet-2026-12-15-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1984,7 +1984,10 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
     if (!zoomed() && (x > 0.68 || x < 0.32)) { edgeTap(x > 0.5 ? 1 : -1); lastTap = null; }
     else { // middle (or any place while zoomed): one tap folds the bars, a double tap zooms in / back out
       if (lastTap && Date.now() - lastTap.t < 330 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 40) { lastTap = null; clearTimeout(hideT); zanim(); if (zoomed()) resetZoom(); else zoomAt(Math.min(5, Z.home * 2.2), cx, cy); }
-      else { lastTap = { t: Date.now(), x: cx, y: cy }; if (FS.on && !$('#app').classList.contains('reading') && curSong()) { clearTimeout(hideT); hideT = setTimeout(() => { if (!S.edit && !S.searching && !document.querySelector('#layer .scrim')) $('#app').classList.add('reading'); }, 340); } }
+      else { // one tap in the middle toggles the bars: hidden -> shown (same as tapping the top/bottom edge), shown -> hidden. Waits a moment so a double tap (zoom) is not mistaken for it
+        lastTap = { t: Date.now(), x: cx, y: cy };
+        if (curSong()) { clearTimeout(hideT); hideT = setTimeout(() => { if (S.edit || S.searching || document.querySelector('#layer .scrim')) return; if ($('#app').classList.contains('reading')) chromeShow(); else if (FS.on) $('#app').classList.add('reading'); }, 340); }
+      }
     }
   };
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); if (!ptrs.size) g = null; });
