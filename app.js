@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-12-a';
+const BUILD = 'sheet-2026-12-13-a';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -286,7 +286,7 @@ async function showPage() {
   CROP.manual = !!man; CROP.box = man || box; await annSetPage(song, S.page); if (tok !== pageToken) return;
   if (url) img.src = url; else img.removeAttribute('src');
   applyZoom(); annRender(); dotPaint(); schedulePrep(4000); $('#editBtn').hidden = false; logEv(`เปิด “${song.name.slice(0, 24)}” หน้า ${S.page + 1}/${song.n}`);
-  $('#tPage').hidden = false; $('#tPage').textContent = `หน้า ${S.page + 1}/${song.n}`; $('#zoomBtn').hidden = false;
+  $('#tPage').hidden = false; $('#tPage').textContent = `หน้า ${S.page + 1}/${song.n}`; $('#zoomBtn').hidden = false; $('#trBtn').hidden = false;
   $('#dots').innerHTML = song.n < 2 ? '' : song.n <= 8 ? Array.from({ length: song.n }, (_, i) => `<span class="pn ${i === S.page ? 'on' : ''}">${i + 1}</span>`).join('') : `<span class="pn on wide">${S.page + 1} / ${song.n}</span>`;
   tagPaint(); pageBtnsPaint();
   const next = S.songs.get(S.queue[S.cur + 1]);
@@ -303,7 +303,7 @@ function renderTop() {
   const song = curSong(); renderSetChips();
   $('#tSong').textContent = song ? song.name : 'โน้ตเนตร'; tagPaint();
   $('#tSet').textContent = S.setName ? S.setName : (S.queue.length ? `คิว ${S.cur + 1}/${S.queue.length}` : `${S.songs.size} เพลงในเครื่อง`);
-  if (!song) { $('#tPage').hidden = true; $('#zoomBtn').hidden = true; $('#editBtn').hidden = true; }
+  if (!song) { $('#tPage').hidden = true; $('#zoomBtn').hidden = true; $('#editBtn').hidden = true; $('#trBtn').hidden = true; }
 }
 function secStart(id, i) { // first song of each part of the show (parts come from the --- lines of a pasted list)
   const a = activeSet(); if (!a || !a.notes) return 0; const n = a.notes[id], p = i ? a.notes[S.queue[i - 1]] : null;
@@ -1503,6 +1503,7 @@ const ACT = {
   setchip: d => { if (justDragged($('#tsets'))) return; const x = S.sets.find(z => z.id === d.id); if (x && x.name !== S.setName) loadSet(x); },
   setnew: (d, el) => newChipMenu(el),
   web: (d) => openWeb(d.k),
+  tr: () => openTranslate(),
   zoom: () => { zanim(); const r = $('#stage').getBoundingClientRect(); if (Z.s > 1) resetZoom(); else zoomAt(2.2, r.width / 2, r.height / 3); },
 };
 document.addEventListener('click', e => {
@@ -2148,6 +2149,31 @@ const HELP = [
   ['เขียนโน้ตกำกับ', `<ul class="hlist"><li><b>แตะปุ่ม <span class="hk">✎</span> ด้านบนตอนเปิดโน้ต</b><small>ปากกา ไฮไลต์ ยางลบ ครอปหน้า ย้อนกลับ/ทำซ้ำ เก็บรอยไว้กับหน้านั้น</small></li></ul>${clip('help-annotate', 'เขียนโน้ต')}`],
   ['ซื้อแพ็กเกจและใส่รหัส', `<ul class="hlist"><li><b>เมนู → แถบสถานะด้านบน</b><small>เลือกแพ็กเกจ แล้วกด “แจ้งซื้อทาง LINE” จะได้ QR โอนเงินกลับมา</small></li><li><b>โอนแล้วส่งสลิปในแชต</b><small>ผู้พัฒนาส่งรหัสปลดล็อกกลับมา คัดลอกแล้ววางในช่อง “ได้รับรหัสแล้ว?” กด “ใส่รหัส”</small></li></ul>`]
 ];
+/* translate a page with the iPad's own tools: a plain full-size picture where text can be selected (Live Text → แปล), nothing leaves the app */
+async function openTranslate() {
+  const song = curSong(); if (!song) return; let url = null, zoom = false, alive = true;
+  const o = document.createElement('div'); o.className = 'vlb trv';
+  o.innerHTML = `<div class="trt"><b id="trn"></b><span id="trp"></span><button type="button" class="trx" aria-label="ปิด">✕</button></div>
+    <div class="trh" id="trh"><span>กดค้างที่ <b>ตัวหนังสือภาษาอังกฤษ</b> ในภาพ → เลือก <b>“แปล”</b> (ลากให้ครอบทั้งกล่องได้)</span><button type="button" id="trhx" aria-label="ซ่อนคำแนะนำ">✕</button></div>
+    <div class="trb" id="trb"><img id="tri" alt=""></div>
+    <div class="trn"><button type="button" class="btn o" data-t="prev">‹ หน้าก่อน</button><button type="button" class="btn o" data-t="zoom">ซูม</button><button type="button" class="btn o" data-t="next">หน้าถัดไป ›</button></div>`;
+  document.body.append(o);
+  const show = async () => {
+    const x = curSong(); $('#trn', o).textContent = x.name; $('#trp', o).textContent = `หน้า ${S.page + 1}/${x.n}`;
+    const b = await DB.page(x.id, S.page); if (!alive) return; const old = url; url = b ? URL.createObjectURL(b) : null; $('#tri', o).src = url || ''; if (old) URL.revokeObjectURL(old);
+    $('#tri', o).classList.toggle('z', zoom); $('#trb', o).scrollTo(0, 0); saveState();
+  };
+  const close = () => { alive = false; if (url) URL.revokeObjectURL(url); o.remove(); showPage(); };
+  o.addEventListener('click', e => {
+    if (e.target.closest('.trx')) { close(); return; }
+    if (e.target.closest('#trhx')) { $('#trh', o).hidden = true; return; }
+    const t = e.target.closest('[data-t]'); if (!t) return; const x = curSong();
+    if (t.dataset.t === 'zoom') { zoom = !zoom; $('#tri', o).classList.toggle('z', zoom); t.textContent = zoom ? 'ย่อ' : 'ซูม'; return; }
+    if (t.dataset.t === 'next') { if (S.page < x.n - 1) S.page++; else if (S.cur < S.queue.length - 1) { play(S.cur + 1); } } else if (S.page > 0) S.page--; else if (S.cur > 0) { play(S.cur - 1); const p = curSong(); S.page = p ? p.n - 1 : 0; }
+    zoom = false; $('[data-t=zoom]', o).textContent = 'ซูม'; show();
+  });
+  show();
+}
 function playClip(name) { // a full-screen player on top of everything, sized to the screen, closes with the X or a tap outside
   const o = document.createElement('div'); o.className = 'vlb';
   o.innerHTML = '<button type="button" class="vx" aria-label="ปิดคลิป">✕</button>';
