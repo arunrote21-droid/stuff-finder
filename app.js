@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-17-b';
+const BUILD = 'sheet-2026-12-17-c';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -829,7 +829,7 @@ function openMenu() {
     const top = owner ? 'เครื่องเจ้าของ' : trial ? 'ทดลองใช้ฟรี' : paid ? `ใช้งานได้ถึง ${dayStr(ls.exp)}` : 'สิ้นสุดการใช้งาน';
     const big = owner ? 'ใช้ฟรีตลอด' : (trial || paid) ? `เหลือ ${ls.left} วัน` : 'ต่ออายุเพื่อใช้ต่อ';
     const bar = trial ? `<div class="mbar"><i style="width:${Math.max(4, Math.round(ls.left / LIC.TRIAL_DAYS * 100))}%"></i></div>` : '';
-    return `<button data-m="lic" class="mstat ${owner ? 'own' : warn || locked ? 'warn' : paid ? 'paid' : ''}"><span class="ms1">${top}</span><span class="ms2">${big}</span>${bar}${owner ? '' : `<span class="ms3">${warn ? 'ใกล้หมดแล้ว · ต่ออายุได้ที่นี่' : 'ดูแพ็กเกจและต่ออายุ'} ›</span>`}</button>`;
+    return `<button data-m="lic" class="mstat ${owner ? 'own' : warn || locked ? 'warn' : paid ? 'paid' : ''}"><span class="ms1">${top}</span><span class="ms2">${big}</span>${bar}${owner ? '<span class="ms3">เข้าหน้าเจ้าของ · ภาพรวม ออกรหัส ลูกค้า ›</span>' : `<span class="ms3">${warn ? 'ใกล้หมดแล้ว · ต่ออายุได้ที่นี่' : 'ดูแพ็กเกจและต่ออายุ'} ›</span>`}</button>`;
   })();
   const row = (m, ic, t, sub, tog) => `<button data-m="${m}"${tog ? ' class="tg"' : ''}><span class="ic">${ic}</span><span class="mt">${t}<small>${sub}</small></span>${tog ? `<span class="sw${tog === 'on' ? ' on' : ''}"><i></i></span>` : '<span class="chev">›</span>'}</button>`;
   const s = sheet(`<h3>เมนู</h3><div class="menu">${card}
@@ -860,7 +860,7 @@ function openMenu() {
   s.el.addEventListener('click', e => {
     const b = e.target.closest('[data-m]'); if (!b) return; const m = b.dataset.m;
     if (TOG[m]) { TOG[m][0](); b.querySelector('.sw').classList.toggle('on', !!TOG[m][1]()); return; } // switches change in place, the menu stays open
-    s.close(); ({ import: openImport, sets: openSets, manage: openManage, backup: doBackup, topbar: openTopBar, wish: openWish, remote: openRemoteTest, info: openInfo, lic: openLicence, help: () => openHelp() })[m]();
+    s.close(); ({ import: openImport, sets: openSets, manage: openManage, backup: doBackup, topbar: openTopBar, wish: openWish, remote: openRemoteTest, info: openInfo, lic: () => isOwner() ? enterOwner() : openLicence(), help: () => openHelp() })[m]();
   });
 }
 
@@ -1481,7 +1481,7 @@ async function openInfo() {
   let pers = false; try { pers = await navigator.storage.persisted(); } catch { /* unsupported */ }
   const pages = [...S.songs.values()].reduce((a, x) => a + x.n, 0);
   const s = sheet(`<h3 id="infoT">ข้อมูลและพื้นที่</h3><div class="help">เพลง ${S.songs.size} เพลง · ${pages} หน้า · ชุดเล่น ${S.sets.length} ชุด<br>${est}<br>ระบบ${pers ? '' : 'ยังไม่'}รับปากว่าจะไม่ล้างข้อมูลเอง${pers ? '' : ' (แนะนำสำรองไฟล์ไว้ และเปิดแอปจากไอคอนหน้าจอหลัก)'}${LIC.API ? '<br><small>แอปนับจำนวนเครื่องที่ใช้งานแบบไม่ระบุตัวตน ไม่ส่งโน้ต ชื่อเพลง หรือไฟล์ของคุณไปที่ใดเลย</small>' : ''}<br><small>เวอร์ชัน ${BUILD}</small></div><h4 style="margin:12px 0 6px">บันทึกการทำงานล่าสุด</h4><p class="sub">ครั้งก่อนปิดแอป: ${LOG.prevClean ? 'ปกติ' : '<b style="color:var(--warn)">ไม่ปกติ (ค้างหรือถูกระบบปิด)</b>'}</p><pre class="rtlog" id="logbox" style="max-height:200px;overflow:auto;font-size:.72rem;white-space:pre-wrap">${esc([...LOG.prev.slice(-12), '--- เปิดแอปครั้งนี้ ---', ...LOG.a.slice(-12)].join('\n'))}</pre><div class="row2"><button class="btn o sm" id="logcopy">คัดลอกบันทึก</button></div><div class="row2"><button class="btn bad" data-w="1">ลบทุกอย่างในแอปนี้</button></div>`);
-  { let taps = 0, tt = 0; $('#infoT', s.el).addEventListener('click', () => { taps++; clearTimeout(tt); tt = setTimeout(() => { taps = 0; }, 2500); if (taps >= 7) { taps = 0; s.close(); verifyPin('ใส่รหัส 4 หลักเพื่อเข้าเมนูเจ้าของ', 'เมนูเจ้าของ').then(ok => { if (ok) openOwner(); }); } }); }
+  { let taps = 0, tt = 0; $('#infoT', s.el).addEventListener('click', () => { taps++; clearTimeout(tt); tt = setTimeout(() => { taps = 0; }, 2500); if (taps >= 7) { taps = 0; s.close(); enterOwner(); } }); }
   $('#logcopy', s.el).onclick = async () => { const t = $('#logbox', s.el).textContent; try { await navigator.clipboard.writeText(t); void 0; } catch { toast('คัดลอกไม่ได้ ถ่ายภาพหน้าจอแทนได้'); } };
   s.el.addEventListener('click', async e => { if (!e.target.closest('[data-w]')) return;
     if (!(await confirmDel('ลบเพลงทั้งหมด?', 'รูปโน้ต ชุดเล่น และคิวในเครื่องนี้จะหายหมด (ไฟล์ต้นฉบับใน iCloud ไม่ถูกลบ)', 'ลบทั้งหมด'))) return;
@@ -2372,20 +2372,54 @@ ${code}
 ${devNote(max)}
 กรุณาใส่รหัสในแอปโดยเร็ว เพราะวันนับตั้งแต่วันที่ออกรหัส ถ้ามีปัญหาทักมาได้เลยครับ\n\n💡 ถ้าซื้อเพิ่มตอนที่รหัสเก่ายังไม่หมด ใส่รหัสใหม่ต่อได้เลย วันจะนับต่อจากเดิม ไม่เสียวัน`;
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว'); } catch { toast('คัดลอกไม่ได้ กดค้างที่ข้อความแล้วเลือกคัดลอก'); } }
+let ownerPinOk = false; // the owner types the 4-digit code once; it is remembered until the app is closed
+async function enterOwner() { if (!ownerPinOk && !(await verifyPin('ใส่รหัส 4 หลักเพื่อเข้าเมนูเจ้าของ', 'เมนูเจ้าของ'))) return; ownerPinOk = true; openOwner(); }
 function openOwner(onclose) {
   const ISS = () => { try { return JSON.parse(localStorage.getItem(LIC.ISSUED) || '[]'); } catch { return []; } };
   const priceOf = d => (LIC.PLANS.find(p => p.d === d) || {}).price;
   const durName = d => d >= 3650 ? '10 ปี' : planName(d);
-  const statusOf = x => { const end = x.day + (x.real || x.days) - 1, left = end - dayNum() + 1; return left <= 0 ? { cls: 'end', t: 'หมดอายุ', end } : left <= 5 ? { cls: 'soon', t: `ใกล้หมด · ${left} วัน`, end } : { cls: 'ok', t: `เหลือ ${left} วัน`, end }; };
-  const rowHtml = (x, i) => { const st = x.stop ? { cls: 'end', t: 'หยุดใช้แล้ว', end: statusOf(x).end } : statusOf(x); return `<div class="lrow" data-i="${i}"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button>${x.stop ? `<button class="btn o sm" data-o="stop" data-i="${i}">เปิดใช้อีกครั้ง</button>` : `<button class="btn o sm stp" data-o="stop" data-i="${i}">หยุดใช้รหัส</button>`}</div></div>`; };
-  const listHtml = q => { const all = ISS(), qq = (q || '').trim().toLowerCase(); const rows = all.map((x, i) => [x, i]).filter(([x]) => !qq || (x.note || '').toLowerCase().includes(qq) || (x.dev || '').toLowerCase().includes(qq)); return rows.length ? rows.slice(0, 40).map(([x, i]) => rowHtml(x, i)).join('') : `<p class="sub">${all.length ? 'ไม่พบชื่อนี้' : 'ยังไม่เคยออกรหัส'}</p>`; };
-  const paint = () => {
-    const o = ownerGet(); let asClient = false; try { asClient = localStorage.getItem('sheet:ownerOff') === '1'; } catch { /* blocked */ } const n = ISS().length;
-    box.innerHTML = !o ? `<p class="sub">ตั้งเครื่องนี้เป็น <b>เครื่องเจ้าของ</b> เพื่อออกรหัสปลดล็อกให้ผู้ใช้ เครื่องเจ้าของใช้ฟรีตลอด ไม่ถูกล็อก</p>
-      <button class="btn" data-o="make" style="width:100%">ตั้งเครื่องนี้เป็นเครื่องเจ้าของ</button>
-      <p class="sub" style="margin-top:14px">เปลี่ยนเครื่องหรือมีกุญแจสำรองอยู่แล้ว วางกุญแจสำรองที่นี่:</p>
-      <textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o" data-o="imp" style="width:100%;margin-top:8px">ใช้กุญแจสำรองนี้</button>`
-    : `<div class="ohead"><h3>ออกรหัสให้ลูกค้า</h3><button class="btn o sm" data-o="users">ผู้ใช้งาน</button></div>
+  const cidOf = x => { try { return b64u.enc(b64u.dec(x.code).slice(5, 8)); } catch { return ''; } };
+  let tab = 'home', flt = 'all', SV = null, svErr = false;
+  const statusOf = x => { const end = x.day + (x.real || x.days) - 1, left = end - dayNum() + 1, k = x.stop ? 'stop' : left <= 0 ? 'end' : left <= 5 ? 'soon' : 'ok'; return { k, left, end, cls: k === 'stop' ? 'end' : k, t: x.stop ? 'หยุดใช้แล้ว' : left <= 0 ? 'หมดอายุ' : left <= 5 ? `ใกล้หมด · ${left} วัน` : `เหลือ ${left} วัน` }; };
+  const svInfo = x => SV && SV.codes ? SV.codes.find(c => c.id === cidOf(x)) : null;
+  const rowHtml = (x, i) => {
+    const st = statusOf(x), sv = svInfo(x);
+    const dv = sv ? `<small>📱 ใช้อยู่ ${sv.devs}/${sv.max || '∞'} เครื่อง${sv.ever > sv.devs ? ` · เคยใช้ ${sv.ever} เครื่อง` : ''} · เปิดล่าสุด ${sv.last != null ? esc(dayStr(sv.last)) : 'ยังไม่เคย'}</small>` : '';
+    return `<div class="ocard ${st.k}" data-i="${i}"><div class="ohd"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small>${dv}</div><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact2"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button>${x.stop ? `<button class="btn o sm" data-o="stop" data-i="${i}">เปิดใช้อีกครั้ง</button>` : `<button class="btn o sm stp" data-o="stop" data-i="${i}">หยุดใช้รหัส</button>`}</div></div>`;
+  };
+  const FLT = [['all', 'ทั้งหมด'], ['ok', 'ใช้อยู่'], ['soon', 'ใกล้หมด'], ['end', 'หมดอายุ'], ['stop', 'หยุดใช้']];
+  const inFlt = (k, f) => f === 'all' || (f === 'ok' ? k === 'ok' || k === 'soon' : k === f);
+  const fltHtml = () => { const all = ISS().map(statusOf); return FLT.map(([f, t]) => `<button type="button" data-f="${f}" class="${f === flt ? 'on' : ''}">${t} <i>${all.filter(x => inFlt(x.k, f)).length}</i></button>`).join(''); };
+  const RANK = { soon: 0, ok: 1, end: 2, stop: 3 };
+  const listHtml = q => {
+    const all = ISS(), qq = (q || '').trim().toLowerCase();
+    const rows = all.map((x, i) => [x, i, statusOf(x)]).filter(([x, , st]) => inFlt(st.k, flt) && (!qq || (x.note || '').toLowerCase().includes(qq) || (x.dev || '').toLowerCase().includes(qq)))
+      .sort((p, q2) => RANK[p[2].k] - RANK[q2[2].k] || p[2].end - q2[2].end);
+    return rows.length ? rows.slice(0, 80).map(([x, i]) => rowHtml(x, i)).join('') : `<p class="sub">${all.length ? 'ไม่พบรายการ' : 'ยังไม่เคยออกรหัส'}</p>`;
+  };
+  const svHtml = () => {
+    if (!LIC.API) return '';
+    const head = '<h4 class="uh">ผู้ใช้แอป (จากหลังบ้าน)</h4>';
+    if (svErr) return head + '<p class="sub">โหลดไม่ได้ ตรวจอินเทอร์เน็ต และว่าเครื่องนี้เป็นเครื่องเจ้าของ</p><button class="btn o sm" data-o="svreload">ลองใหม่</button>';
+    if (!SV) return head + '<p class="sub"><span class="spin"></span> กำลังโหลด…</p>';
+    const r = SV, md = k => r.modes[k] || 0, mx = Math.max(1, ...r.newByDay.map(x => x.n));
+    return head + `<div class="ustat"><div><b>${r.total}</b><small>เครื่องทั้งหมด</small></div><div><b>${r.active.d1}</b><small>ใช้วันนี้</small></div><div><b>${r.active.d7}</b><small>ใช้ 7 วัน</small></div><div><b>${r.active.d30}</b><small>ใช้ 30 วัน</small></div></div>
+      <div class="ustat u3"><div><b>${md('trial')}</b><small>กำลังทดลอง</small></div><div><b>${md('paid')}</b><small>จ่ายแล้ว</small></div><div><b>${md('locked')}</b><small>หมดอายุ</small></div></div>
+      <h4 class="uh">เครื่องใหม่ 14 วันล่าสุด</h4><div class="ubars">${r.newByDay.map(x => `<span title="${esc(dayStr(x.day))}: ${x.n}"><i style="height:${Math.max(3, Math.round(x.n / mx * 100))}%"></i><small>${x.n}</small></span>`).join('')}</div>
+      <p class="sub" style="margin-top:8px">ตัวเลขนับเป็น “เครื่อง” ไม่ใช่คน และนับเมื่อเปิดแอปตอนมีอินเทอร์เน็ต</p>`;
+  };
+  const homeHtml = () => {
+    const all = ISS(), c = { ok: 0, soon: 0, end: 0, stop: 0 }; all.forEach(x => { c[statusOf(x).k]++; });
+    const live = all.filter(x => !x.stop), pr = x => priceOf(x.days) || 0, recent = live.filter(x => dayNum() - x.day < 30);
+    const sum = l => l.reduce((t, x) => t + pr(x), 0).toLocaleString('en-US');
+    return `${c.soon ? `<button class="oalert" data-o="goflt" data-f="soon">⏰ ใกล้หมดภายใน 5 วัน ${c.soon} คน · แตะเพื่อดู ›</button>` : ''}${c.end ? `<button class="oalert end" data-o="goflt" data-f="end">หมดอายุแล้ว ${c.end} คน · ทักไปต่ออายุได้ ›</button>` : ''}
+      ${all.length ? '' : '<p class="sub">ยังไม่เคยออกรหัส ไปที่แท็บ “ออกรหัส” เพื่อเริ่ม</p>'}
+      <div class="ustat"><div><b>${c.ok + c.soon}</b><small>ใช้อยู่</small></div><div><b>${c.soon}</b><small>ใกล้หมด</small></div><div><b>${c.end}</b><small>หมดอายุ</small></div><div><b>${all.length}</b><small>รหัสที่ออก</small></div></div>
+      <div class="orev"><div><small>30 วันล่าสุด</small><b>${recent.length} รหัส · ≈ ${sum(recent)} บาท</b></div><div><small>รวมทั้งหมด</small><b>≈ ${sum(live)} บาท</b></div></div>
+      <p class="sub" style="margin-top:4px">ประมาณจากราคาแพ็กเกจของรหัสที่ออก ไม่ใช่ยอดเงินเข้าจริง (ไม่รวมรหัสทดลอง รหัส 10 ปี และรหัสที่หยุดใช้)</p>
+      <div id="ownSv">${svHtml()}</div>`;
+  };
+  const issueHtml = () => `<h3 class="otitle">ออกรหัสให้ลูกค้า</h3>
       <div class="ownplans" id="ownDur">${LIC.PLANS.map(p => `<button type="button" data-d="${p.d}" class="${p.d === dur ? 'on' : ''}"><b>${p.d} วัน</b><small>${p.price.toLocaleString('en-US')} บาท</small></button>`).join('')}</div>
       <details class="oopt"><summary>ตัวเลือกอื่น (ทดลอง 7 วัน · 10 ปี)</summary><div class="pills" style="margin-top:8px"><button type="button" data-d="7" class="${dur === 7 ? 'on' : ''}">ทดลอง 7 วัน</button><button type="button" data-d="3650" class="${dur === 3650 ? 'on' : ''}">10 ปี</button></div></details>
       <input class="field" id="ownNote" placeholder="ชื่อลูกค้า (ชื่อ LINE / ชื่อเล่น)" maxlength="40" style="margin-top:10px" autocomplete="off">
@@ -2394,11 +2428,9 @@ function openOwner(onclose) {
         <input class="field" id="ownDev" placeholder="รหัสเครื่องของลูกค้า เช่น K7QM-4TDA" maxlength="12" autocapitalize="characters" spellcheck="false" style="margin-top:8px;display:none">
         ${LIC.API ? '<p class="sub" style="margin:10px 0 4px">ใช้ได้กี่เครื่อง</p><div class="pills" id="ownMax"><button type="button" data-m="1" class="on">1 เครื่อง</button><button type="button" data-m="2">2 เครื่อง</button><button type="button" data-m="3">3 เครื่อง</button></div>' : ''}
       </details>
-      <button class="btn obig" data-o="issue">ออกรหัส</button><p class="sub" id="ownMaxNote" style="text-align:center;margin:4px 0 0">รหัสนี้ใช้ได้ 1 เครื่อง</p>
-      <h3 style="margin-top:20px">รหัสที่เคยออก (${n})</h3>
-      ${n > 4 ? '<input class="field" id="ownFind" placeholder="ค้นหาชื่อลูกค้า" autocomplete="off" style="margin:6px 0">' : ''}
-      <div class="ownlist" id="ownList">${listHtml('')}</div>
-      <details class="oopt oset"><summary>ตั้งค่าเครื่องเจ้าของ</summary>
+      <button class="btn obig" data-o="issue">ออกรหัส</button><p class="sub" id="ownMaxNote" style="text-align:center;margin:4px 0 0">รหัสนี้ใช้ได้ 1 เครื่อง</p>`;
+  const custHtml = () => `<div class="ofl" id="ownFlt">${fltHtml()}</div><input class="field" id="ownFind" placeholder="ค้นหาชื่อลูกค้า" autocomplete="off" style="margin:8px 0"><div class="ownlist" id="ownList">${listHtml('')}</div><p class="sub">แตะการ์ดเพื่อดูปุ่ม คัดลอกข้อความ · ต่ออายุ · หยุดใช้รหัส</p>`;
+  const setHtml = (o, asClient) => `<details class="oopt oset"><summary>ตั้งค่าเครื่องเจ้าของ</summary>
         <div class="ownmode"><b>${asClient ? 'ตอนนี้ทดลองเป็นลูกค้าอยู่' : 'ทดลองเป็นลูกค้า'}</b><p class="sub" style="margin:2px 0 8px">${asClient ? 'แอปทำตัวเหมือนลูกค้าใหม่บนเครื่องนี้' : 'ปิดสิทธิ์เจ้าของชั่วคราว เพื่อดูสิ่งที่ลูกค้าเห็น'}</p>
         ${asClient ? `<button class="btn" data-o="asowner" style="width:100%">กลับเป็นเจ้าของ</button><div class="row2" style="margin-top:8px"><button class="btn o" data-o="resettrial">ทดลอง ${LIC.TRIAL_DAYS} วันใหม่</button><button class="btn o" data-o="fakeend">จำลองหมดช่วงทดลอง</button></div>` : '<button class="btn o" data-o="asclient" style="width:100%">ทดลองเป็นลูกค้า</button>'}</div>
         <p class="sub">เครื่องนี้เป็นเครื่องเจ้าของ ใช้ฟรีตลอด</p>
@@ -2407,9 +2439,19 @@ function openOwner(onclose) {
         <button class="btn o sm" data-o="bak">คัดลอกกุญแจสำรอง</button>
         <h3 style="margin-top:16px">ใช้กุญแจสำรองแทน</h3><p class="sub">ถ้ากุญแจในเครื่องนี้ไม่ใช่ของแอป (เช่นสร้างผิดครั้ง) วางกุญแจสำรองที่เก็บไว้ที่นี่</p><textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o sm" data-o="imp" style="margin-top:8px">ใช้กุญแจสำรองนี้</button>
       </details>`;
+  const paint = () => {
+    const o = ownerGet(); let asClient = false; try { asClient = localStorage.getItem('sheet:ownerOff') === '1'; } catch { /* blocked */ }
+    box.innerHTML = !o ? `<p class="sub">ตั้งเครื่องนี้เป็น <b>เครื่องเจ้าของ</b> เพื่อออกรหัสปลดล็อกให้ผู้ใช้ เครื่องเจ้าของใช้ฟรีตลอด ไม่ถูกล็อก</p>
+      <button class="btn" data-o="make" style="width:100%">ตั้งเครื่องนี้เป็นเครื่องเจ้าของ</button>
+      <p class="sub" style="margin-top:14px">เปลี่ยนเครื่องหรือมีกุญแจสำรองอยู่แล้ว วางกุญแจสำรองที่นี่:</p>
+      <textarea class="field" id="ownImp" rows="3" placeholder="วางกุญแจสำรอง" spellcheck="false"></textarea><button class="btn o" data-o="imp" style="width:100%;margin-top:8px">ใช้กุญแจสำรองนี้</button>`
+    : `<div class="otabs">${[['home', 'ภาพรวม'], ['issue', 'ออกรหัส'], ['cust', 'ลูกค้า']].map(([t, n]) => `<button type="button" data-t="${t}" class="${t === tab ? 'on' : ''}">${n}</button>`).join('')}</div>${tab === 'home' ? homeHtml() + setHtml(o, asClient) : tab === 'issue' ? issueHtml() : custHtml()}`;
   };
   let dur = 30, bind = false, maxDev = 1;
   const s = sheet('<div id="ownBox"></div>', { onclose }), box = $('#ownBox', s.el); paint();
+  const fillSv = () => { const a = $('#ownSv', s.el); if (a) a.innerHTML = svHtml(); const l = $('#ownList', s.el); if (l) l.innerHTML = listHtml($('#ownFind', s.el)?.value || ''); };
+  const loadSv = async () => { if (!LIC.API || !ownerGet()) return; SV = null; svErr = false; fillSv(); try { const r = await apiCall('/stats', {}, true); if (r && r.ok) SV = r; else svErr = true; } catch { svErr = true; } fillSv(); };
+  loadSv();
   const result = (code, days, name, max) => {
     const r = sheet(`<h3>ออกรหัสแล้ว ✓</h3><p class="sub"><b>${esc(name || '(ไม่ได้ใส่ชื่อ)')}</b> · ${durName(days)} · ใช้ได้ถึง ${dayStr(dayNum() + days - 1)} (นับจากวันนี้)</p>
       <button class="btn obig" data-r="msg">คัดลอกข้อความพร้อมส่ง</button>
@@ -2419,7 +2461,11 @@ function openOwner(onclose) {
     r.el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; if (b.dataset.r === 'msg') { copyText(licMessage(code, days, dayNum(), max)); } else copyText(code); });
   };
   s.el.addEventListener('input', e => { if (e.target.id === 'ownFind') $('#ownList', s.el).innerHTML = listHtml(e.target.value); });
+  const refreshCust = () => { const f = $('#ownFlt', s.el); if (f) f.innerHTML = fltHtml(); const l = $('#ownList', s.el); if (l) l.innerHTML = listHtml($('#ownFind', s.el)?.value || ''); };
   s.el.addEventListener('click', async e => {
+    const tb = e.target.closest('.otabs [data-t]'); if (tb) { tab = tb.dataset.t; paint(); s.el.scrollTop = 0; return; }
+    const fb = e.target.closest('#ownFlt [data-f]'); if (fb) { flt = fb.dataset.f; refreshCust(); return; }
+    const hd = e.target.closest('.ocard .ohd'); if (hd) { hd.parentElement.classList.toggle('open'); return; }
     const bd = e.target.closest('#ownBind [data-b]'); if (bd) { bind = bd.dataset.b === '1'; s.el.querySelectorAll('#ownBind [data-b]').forEach(b => b.classList.toggle('on', b === bd)); $('#ownDev', s.el).style.display = bind ? '' : 'none'; return; }
     const mx = e.target.closest('#ownMax [data-m]'); if (mx) { maxDev = +mx.dataset.m; s.el.querySelectorAll('#ownMax [data-m]').forEach(b => b.classList.toggle('on', b === mx)); const nt = $('#ownMaxNote', s.el); if (nt) nt.textContent = `รหัสนี้ใช้ได้ ${maxDev} เครื่อง`; return; }
     const d = e.target.closest('[data-d]'); if (d && d.closest('#ownBox')) { dur = +d.dataset.d; s.el.querySelectorAll('#ownBox [data-d]').forEach(b => b.classList.toggle('on', +b.dataset.d === dur)); return; }
@@ -2431,14 +2477,15 @@ function openOwner(onclose) {
       else if (a === 'asowner') { localStorage.removeItem('sheet:ownerOff'); await ownerCheck(); paint(); licCheck(true); toast('กลับเป็นเจ้าของแล้ว'); }
       else if (a === 'resettrial') { licPut({}); licCheck(true); toast(`เริ่มทดลอง ${LIC.TRIAL_DAYS} วันใหม่`); }
       else if (a === 'fakeend') { licPut({ start: dayNum() - LIC.TRIAL_DAYS - 1 }); s.close(); licCheck(true); } // the lock screen covers everything; tap its logo 7 times to come back to this menu
-      else if (a === 'users') openUsers();
+      else if (a === 'goflt') { tab = 'cust'; flt = e.target.closest('[data-f]').dataset.f; paint(); s.el.scrollTop = 0; }
+      else if (a === 'svreload') loadSv();
       else if (a === 'cpub') copyText(ownerGet().pub);
       else if (a === 'bak') copyText(JSON.stringify(ownerGet()));
       else if (a === 'issue') {
         const name = $('#ownNote', s.el).value.trim(); let dev = null;
         if (bind) { dev = b32dec($('#ownDev', s.el).value); if (!dev) { toast('รหัสเครื่องไม่ถูกต้อง ต้องมี 8 ตัวอักษร เช่น K7QM-4TDA'); return; } }
         if (!name && !(await confirmDel('ยังไม่ได้ใส่ชื่อลูกค้า', 'ถ้าไม่ใส่ชื่อ จะค้นหาและดูในหลังบ้านไม่ได้ว่ารหัสนี้ให้ใคร', 'ออกรหัสโดยไม่ใส่ชื่อ'))) { $('#ownNote', s.el).focus(); return; }
-        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur, mx = dev ? 1 : maxDev; maxDev = 1; paint(); result(code, days, name, mx);
+        const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur, mx = dev ? 1 : maxDev; maxDev = 1; paint(); result(code, days, name, mx); loadSv();
       }
       else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day, it.max)); }
       else if (a === 'stop') {
@@ -2448,10 +2495,10 @@ function openOwner(onclose) {
         if (!LIC.API || !it.max) { toast('รหัสนี้ออกก่อนมีหลังบ้าน หยุดใช้จากหลังบ้านไม่ได้'); return; }
         const r = await apiCall('/revoke', { cid: b64u.enc(b64u.dec(it.code).slice(5, 8)), revoked: resume ? 0 : 1 }, true);
         if (!r || !r.ok) { toast('ติดต่อหลังบ้านไม่ได้ ลองใหม่อีกครั้ง'); return; }
-        const list = ISS(); list[i].stop = resume ? 0 : 1; localStorage.setItem(LIC.ISSUED, JSON.stringify(list)); $('#ownList', s.el).innerHTML = listHtml($('#ownFind', s.el)?.value || '');
+        const list = ISS(); list[i].stop = resume ? 0 : 1; localStorage.setItem(LIC.ISSUED, JSON.stringify(list)); refreshCust();
         toast(resume ? 'เปิดใช้รหัสอีกครั้งแล้ว' : 'หยุดใช้รหัสนี้แล้ว (เครื่องลูกค้าจะใช้ไม่ได้ภายในไม่กี่นาที)');
       }
-      else if (a === 'renew') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; dur = it.days; paint(); $('#ownNote', s.el).value = it.note || ''; s.el.scrollTop = 0; box.scrollIntoView({ block: 'start' }); toast(`ต่ออายุ “${it.note || 'ไม่มีชื่อ'}” เลือกแพ็กเกจแล้วกด ออกรหัส`); }
+      else if (a === 'renew') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; dur = it.days; tab = 'issue'; paint(); $('#ownNote', s.el).value = it.note || ''; s.el.scrollTop = 0; box.scrollIntoView({ block: 'start' }); toast(`ต่ออายุ “${it.note || 'ไม่มีชื่อ'}” เลือกแพ็กเกจแล้วกด ออกรหัส`); }
     } catch (err) { toast('ทำไม่สำเร็จ: ' + (err.message || err)); }
   });
 }
