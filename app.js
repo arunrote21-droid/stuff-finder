@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-a';
+const BUILD = 'sheet-2026-12-18-b';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2393,6 +2393,36 @@ ${devNote(max)}
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว'); } catch { toast('คัดลอกไม่ได้ กดค้างที่ข้อความแล้วเลือกคัดลอก'); } }
 let ownerPinOk = false; // the owner types the 4-digit code once; it is remembered until the app is closed
 async function enterOwner() { if (!ownerPinOk && !(await verifyPin('ใส่รหัส 4 หลักเพื่อเข้าเมนูเจ้าของ', 'เมนูเจ้าของ'))) return; ownerPinOk = true; openOwner(); }
+
+/* the unlock card: one picture with who it is for, the plan, the value, the end date and a QR of the code (the owner sends it in LINE) */
+const CARD_COL = { 30: ['#34d399', '#0d2a20'], 90: ['#60a5fa', '#0e2338'], 180: ['#fbbf24', '#2d2410'], 365: ['#c084fc', '#24153a'] };
+async function makeCard(it) {
+  await qrLoad(); try { await Promise.all([document.fonts.load('600 40px Kanit'), document.fonts.load('400 30px Kanit')]); } catch { /* fallback font */ }
+  const W = 1080, H = 1440, [ac, deep] = CARD_COL[it.days] || CARD_COL[30], real = it.real || it.days, bonus = Math.max(0, real - it.days), price = (LIC.PLANS.find(p => p.d === it.days) || {}).price;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), F = (w, px) => `${w} ${px}px Kanit, system-ui, sans-serif`;
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#07100c'); bg.addColorStop(1, deep); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W - 100, 120, 20, W - 100, 120, 620); glow.addColorStop(0, ac + '55'); glow.addColorStop(1, ac + '00'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.strokeStyle = ac + '66'; g.lineWidth = 3; rr(24, 24, W - 48, H - 48, 44); g.stroke();
+  try { const im = new Image(); im.src = 'apple-touch-icon.png'; await im.decode(); g.save(); rr(72, 70, 100, 100, 24); g.clip(); g.drawImage(im, 72, 70, 100, 100); g.restore(); } catch { /* no icon */ }
+  g.textBaseline = 'alphabetic'; g.fillStyle = '#e9f2ed'; g.font = F(600, 54); g.fillText('โน้ตเนตร', 196, 128); g.fillStyle = '#8da398'; g.font = F(400, 32); g.fillText('บัตรปลดล็อกการใช้งาน', 196, 168);
+  g.textAlign = 'right'; g.fillStyle = ac; g.font = F(600, 30); g.fillText('ออกให้ ' + dayStr(it.day), W - 72, 128); g.textAlign = 'left';
+  let y = 262; g.fillStyle = '#8da398'; g.font = F(400, 34); g.fillText(it.note ? 'สำหรับ' : 'ขอบคุณที่สนับสนุนโน้ตเนต', 72, y);
+  if (it.note) { g.fillStyle = '#ffffff'; let px = 66; g.font = F(600, px); while (g.measureText(it.note).width > W - 144 && px > 34) { px -= 4; g.font = F(600, px); } g.fillText(it.note, 72, y + 78); y += 78; }
+  y += 52; g.fillStyle = ac + '26'; rr(72, y, W - 144, 188, 32); g.fill(); g.strokeStyle = ac + '77'; g.lineWidth = 2; rr(72, y, W - 144, 188, 32); g.stroke();
+  g.fillStyle = ac; g.font = F(600, 34); g.fillText('แพ็กเกจ', 108, y + 52); g.fillStyle = '#ffffff'; g.font = F(600, 104); g.fillText(it.days + ' วัน', 108, y + 150);
+  if (price) { g.textAlign = 'right'; g.fillStyle = '#e9f2ed'; g.font = F(400, 32); g.fillText('มูลค่า', W - 108, y + 74); g.fillStyle = ac; g.font = F(600, 62); g.fillText(price.toLocaleString('en-US') + ' บาท', W - 108, y + 140); g.textAlign = 'left'; }
+  y += 188 + 54; g.fillStyle = '#8da398'; g.font = F(400, 32); g.fillText('ใช้ได้ถึงวันที่', 72, y); g.fillStyle = '#ffffff'; g.font = F(600, 54); g.fillText(dayStr(it.day + real - 1), 72, y + 62);
+  if (bonus) { const t = `แถมให้ ${bonus} วัน`; g.font = F(600, 34); const w = g.measureText(t).width + 64; g.fillStyle = '#fbbf24'; rr(W - 72 - w, y - 26, w, 70, 35); g.fill(); g.fillStyle = '#2a1d00'; g.textAlign = 'center'; g.fillText(t, W - 72 - w / 2, y + 22); g.textAlign = 'left'; }
+  y += 62 + 40;
+  const q = qrcode(0, 'M'); q.addData(it.code); q.make(); const n = q.getModuleCount(), box = 480, cell = Math.floor(box / (n + 8)), qs = cell * (n + 8), qx = (W - qs) / 2;
+  g.fillStyle = '#ffffff'; rr(qx - 14, y - 14, qs + 28, qs + 28, 30); g.fill(); g.fillStyle = '#000000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(qx + (k + 4) * cell, y + (r + 4) * cell, cell, cell);
+  y += qs + 28 + 56; g.textAlign = 'center'; g.fillStyle = '#e9f2ed'; g.font = F(600, 36); g.fillText('เปิดแอปโน้ตเนตร แล้วสแกน QR นี้เพื่อใช้งาน', W / 2, y);
+  g.fillStyle = '#8da398'; g.font = F(400, 30); g.fillText('☰ เมนู  ›  สถานะการใช้งาน  ›  สแกน QR รหัส', W / 2, y + 48);
+  g.fillText(`ใช้ได้ ${it.max > 1 ? it.max : 1} เครื่อง · ย้ายเครื่องได้โดยสแกนอีกครั้ง`, W / 2, y + 92);
+  return await new Promise(ok => c.toBlob(ok, 'image/png'));
+}
 function openOwner(onclose) {
   const ISS = () => { try { return JSON.parse(localStorage.getItem(LIC.ISSUED) || '[]'); } catch { return []; } };
   const priceOf = d => (LIC.PLANS.find(p => p.d === d) || {}).price;
@@ -2404,7 +2434,7 @@ function openOwner(onclose) {
   const rowHtml = (x, i) => {
     const st = statusOf(x), sv = svInfo(x);
     const dv = sv ? `<small>📱 ใช้อยู่ ${sv.devs}/${sv.max || '∞'} เครื่อง${sv.ever > sv.devs ? ` · เคยใช้ ${sv.ever} เครื่อง` : ''} · เปิดล่าสุด ${sv.last != null ? esc(dayStr(sv.last)) : 'ยังไม่เคย'}</small>` : '';
-    return `<div class="ocard ${st.k}" data-i="${i}"><div class="ohd"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small>${dv}</div><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact2"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button>${x.stop ? `<button class="btn o sm" data-o="stop" data-i="${i}">เปิดใช้อีกครั้ง</button>` : `<button class="btn o sm stp" data-o="stop" data-i="${i}">หยุดใช้รหัส</button>`}<button class="btn o sm stp" data-o="del" data-i="${i}">ลบ</button></div></div>`;
+    return `<div class="ocard ${st.k}" data-i="${i}"><div class="ohd"><div class="nm"><b>${esc(x.note || '(ไม่ได้ใส่ชื่อ)')}</b><small>${durName(x.days)} · ออก ${dayStr(x.day)} · ถึง ${dayStr(st.end)}${x.dev ? ' · เครื่อง ' + esc(x.dev) : ''}</small>${dv}</div><span class="ochip ${st.cls}">${st.t}</span></div><div class="oact2"><button class="btn o sm" data-o="cp" data-i="${i}">คัดลอกข้อความ</button><button class="btn o sm" data-o="renew" data-i="${i}">ต่ออายุ</button>${x.stop ? `<button class="btn o sm" data-o="stop" data-i="${i}">เปิดใช้อีกครั้ง</button>` : `<button class="btn o sm stp" data-o="stop" data-i="${i}">หยุดใช้รหัส</button>`}<button class="btn o sm" data-o="card" data-i="${i}">ดูการ์ด</button><button class="btn o sm stp" data-o="del" data-i="${i}">ลบ</button></div></div>`;
   };
   const FLT = [['all', 'ทั้งหมด'], ['ok', 'ใช้อยู่'], ['soon', 'ใกล้หมด'], ['end', 'หมดอายุ'], ['stop', 'หยุดใช้']];
   const inFlt = (k, f) => f === 'all' || (f === 'ok' ? k === 'ok' || k === 'soon' : k === f);
@@ -2471,14 +2501,26 @@ function openOwner(onclose) {
   const fillSv = () => { const a = $('#ownSv', s.el); if (a) a.innerHTML = svHtml(); const l = $('#ownList', s.el); if (l) l.innerHTML = listHtml($('#ownFind', s.el)?.value || ''); };
   const loadSv = async () => { if (!LIC.API || !ownerGet()) return; SV = null; svErr = false; fillSv(); try { const r = await apiCall('/stats', {}, true); if (r && r.ok) SV = r; else svErr = true; } catch { svErr = true; } fillSv(); };
   loadSv();
-  const result = (code, days, name, max) => {
-    const r = sheet(`<h3>ออกรหัสแล้ว ✓</h3><p class="sub"><b>${esc(name || '(ไม่ได้ใส่ชื่อ)')}</b> · ${durName(days)} · ใช้ได้ถึง ${dayStr(dayNum() + days - 1)} (นับจากวันนี้)</p>
-      <button class="btn obig" data-r="msg">คัดลอกข้อความพร้อมส่ง</button>
-      <p class="sub" style="margin:6px 0">แล้วเปิด LINE → วางส่งให้ลูกค้าในแชต (ข้อความมีรหัสและวิธีใช้ครบ)</p>
-      <a class="btn o" href="line://nv/chat" style="display:flex;align-items:center;justify-content:center;height:48px;text-decoration:none;margin:6px 0">เปิดแอป LINE</a>
-      <textarea class="field" readonly rows="3" id="rcode">${esc(code)}</textarea><button class="btn o sm" data-r="code">คัดลอกเฉพาะรหัส</button>`);
-    r.el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; if (b.dataset.r === 'msg') { copyText(licMessage(code, days, dayNum(), max)); } else copyText(code); });
+  const showCard = async (it, title) => {
+    const r = sheet(`<h3>${esc(title || 'การ์ดปลดล็อก')}</h3><div class="cardbox" id="cdb"><span class="spin"></span></div>
+      <button class="btn obig" data-r="share">ส่งรูปการ์ด</button>
+      <div class="row2"><button class="btn o" data-r="save">บันทึกรูป</button><button class="btn o" data-r="msg">คัดลอกข้อความ</button></div>
+      <p class="sub" style="margin:8px 0 0">ส่งรูปนี้ให้ลูกค้าในแชต ลูกค้าสแกน QR ในแอปเพื่อปลดล็อก หรือคัดลอกข้อความ (มีรหัสตัวอักษรสำรอง) ไปวางแทนก็ได้</p>
+      <a class="btn o" href="line://nv/chat" style="display:flex;align-items:center;justify-content:center;height:48px;text-decoration:none;margin:10px 0 6px">เปิดแอป LINE</a>
+      <textarea class="field" readonly rows="3" id="rcode">${esc(it.code)}</textarea><button class="btn o sm" data-r="code">คัดลอกเฉพาะรหัส</button>`);
+    let blob = null, url = '';
+    const file = () => new File([blob], `โน้ตเนตร-${it.days}วัน.png`, { type: 'image/png' });
+    r.el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-r]'); if (!b) return; const k = b.dataset.r;
+      if (k === 'msg') copyText(licMessage(it.code, it.days, it.day, it.max)); else if (k === 'code') copyText(it.code);
+      else if (!blob) toast('การ์ดยังสร้างไม่เสร็จ');
+      else if (k === 'share') { try { if (navigator.canShare && navigator.canShare({ files: [file()] })) await navigator.share({ files: [file()] }); else throw new Error('x'); } catch (err) { if (err && err.name === 'AbortError') return; toast('แชร์จากที่นี่ไม่ได้ กดค้างที่รูป แล้วเลือก บันทึกรูปภาพ'); } }
+      else if (k === 'save') { try { if (navigator.canShare && navigator.canShare({ files: [file()] })) await navigator.share({ files: [file()] }); else { const a = document.createElement('a'); a.href = url; a.download = file().name; document.body.append(a); a.click(); a.remove(); } } catch { /* cancelled */ } }
+    });
+    try { blob = await makeCard(it); url = URL.createObjectURL(blob); $('#cdb', r.el).innerHTML = `<img src="${url}" alt="การ์ดปลดล็อก">`; } catch { $('#cdb', r.el).innerHTML = '<p class="sub">สร้างการ์ดไม่ได้ (ต้องมีอินเทอร์เน็ตครั้งแรก) ใช้ปุ่มคัดลอกข้อความแทน</p>'; }
+    return r;
   };
+  const result = (code, days, name, max) => { const it = ISS().find(x => x.code === code) || { code, days, real: days, note: name, day: dayNum(), max }; showCard(it, 'ออกรหัสแล้ว ✓'); };
   s.el.addEventListener('input', e => { if (e.target.id === 'ownFind') $('#ownList', s.el).innerHTML = listHtml(e.target.value); });
   const refreshCust = () => { const f = $('#ownFlt', s.el); if (f) f.innerHTML = fltHtml(); const l = $('#ownList', s.el); if (l) l.innerHTML = listHtml($('#ownFind', s.el)?.value || ''); };
   s.el.addEventListener('click', async e => {
@@ -2517,6 +2559,7 @@ function openOwner(onclose) {
         const list = ISS(); list[i].stop = resume ? 0 : 1; localStorage.setItem(LIC.ISSUED, JSON.stringify(list)); refreshCust();
         toast(resume ? 'เปิดใช้รหัสอีกครั้งแล้ว' : 'หยุดใช้รหัสนี้แล้ว (เครื่องลูกค้าจะใช้ไม่ได้ภายในไม่กี่นาที)');
       }
+      else if (a === 'card') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; if (it) showCard(it, it.note || 'การ์ดปลดล็อก'); }
       else if (a === 'del') {
         const i = +e.target.closest('[data-i]').dataset.i, it = ISS()[i]; if (!it) return;
         const canStop = LIC.API && it.max && !it.stop, nm = it.note || 'ไม่ได้ใส่ชื่อ';
