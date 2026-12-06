@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-b';
+const BUILD = 'sheet-2026-12-18-c';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2115,6 +2115,7 @@ function plansHTML(sel) {
 }
 function licPage(pfx, collapsed) {
   const code = `<textarea id="${pfx}c" rows="3" placeholder="วางรหัสปลดล็อกที่นี่" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><div id="${pfx}m" class="licm"></div>
+    <button class="btn o licscan" id="${pfx}scan">📷 สแกน QR รหัส (จากรูปการ์ดที่ได้รับ)</button>
     <div class="licrow"><button class="btn o" id="${pfx}paste">วางรหัส</button><button class="btn" id="${pfx}go">ใส่รหัส</button></div>`;
   const tick = '<i class="tk"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>';
   const qrIc = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h3v3h-3zm5 0h3v3h-3zm-5 5h3v3h-3zm5 0h3v3h-3z" fill="currentColor"/></svg>';
@@ -2149,6 +2150,32 @@ async function phoneQr(p, onHave) { // a QR for the customer's phone: it opens t
   try { await qrLoad(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('#phqr', s.el).innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }); }
   catch { $('#phqr', s.el).innerHTML = '<p class="sub">สร้าง QR ไม่ได้ (ต้องมีอินเทอร์เน็ตครั้งแรก) กด “คัดลอกลิงก์” แล้วส่งไปที่โทรศัพท์แทน</p>'; }
 }
+
+/* scan the QR of an unlock card: with the camera (point it at the picture on another phone) or from a saved picture */
+let jsqrLoading = null; const jsqrLoad = () => window.jsQR ? Promise.resolve() : jsqrLoading || (jsqrLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'jsqr.js'; sc.onload = ok; sc.onerror = () => { jsqrLoading = null; no(new Error('jsqr')); }; document.head.append(sc); }));
+const readQrFrom = (src, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h); const r = window.jsQR(g.getImageData(0, 0, w, h).data, w, h); return r && r.data; };
+async function openScan(onCode) {
+  const s = sheet(`<h3>สแกน QR รหัส</h3><p class="sub" id="scs">เล็งกล้องไปที่ QR บนการ์ดที่ได้รับ (เช่นรูปบนหน้าจอโทรศัพท์อีกเครื่อง)</p><div class="scanbox" id="scb"><video id="scv" playsinline muted></video></div>
+    <div class="row2"><button class="btn o" data-sc="pick">เลือกรูปจากอัลบั้ม</button><button class="btn o" data-sc="x">ปิด</button></div><input type="file" id="scf" accept="image/*" hidden>`, { onclose: () => stop() });
+  if (document.getElementById('lic')) { s.scrim.style.zIndex = 10001; document.body.append(s.scrim); }
+  let stream = null, alive = true, done = false; const msg = t => { const e = $('#scs', s.el); if (e) e.textContent = t; };
+  const stop = () => { alive = false; try { stream && stream.getTracks().forEach(t => t.stop()); } catch { /* ok */ } };
+  const found = text => { const t = String(text || '').replace(/\s+/g, ''); if (done) return true; if (!/^[A-Za-z0-9_-]{60,300}$/.test(t)) return false; done = true; stop(); s.close(); onCode(t); return true; };
+  s.el.addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; if (b.dataset.sc === 'x') { stop(); s.close(); } else $('#scf', s.el).click(); });
+  $('#scf', s.el).addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; msg('กำลังอ่านรูป…');
+    try { await jsqrLoad(); const bmp = await createImageBitmap(f); let ok = false; for (const m of [1400, 900, 2200]) { const k = Math.min(1, m / Math.max(bmp.width, bmp.height)); if (found(readQrFrom(bmp, Math.round(bmp.width * k), Math.round(bmp.height * k)))) { ok = true; break; } } if (!ok && !done) msg('ไม่พบ QR ในรูปนี้ ลองรูปที่เห็น QR ชัดทั้งอัน หรือใช้กล้อง'); }
+    catch { msg('อ่านรูปไม่ได้ ลองรูปอื่น'); }
+  });
+  try { await jsqrLoad(); } catch { msg('โหลดตัวอ่าน QR ไม่ได้ (ต้องมีอินเทอร์เน็ตครั้งแรก) ลองใหม่อีกครั้ง'); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (!alive) { stop(); return; }
+    const v = $('#scv', s.el); v.srcObject = stream; v.setAttribute('playsinline', ''); v.muted = true; await v.play();
+    const tick = () => { if (!alive || done) return; if (v.videoWidth) { const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight)); try { found(readQrFrom(v, Math.round(v.videoWidth * k), Math.round(v.videoHeight * k))); } catch { /* next frame */ } } if (alive && !done) setTimeout(tick, 120); };
+    tick();
+  } catch { msg('เปิดกล้องไม่ได้ (อาจยังไม่ได้อนุญาตใช้กล้อง) กด “เลือกรูปจากอัลบั้ม” แทนได้'); }
+}
 function payPlan(p) { // the owner's PromptPay QR with the amount in it, plus where to send the slip when LINE cannot be opened
   const f = planInfo(p);
   const s = sheet(`<h3>ชำระเงิน · แพ็กเกจ ${p.name}</h3>
@@ -2171,6 +2198,7 @@ function licWire(root, pfx, onOk) {
   const paintBtn = () => { const p = LIC.PLANS[sel]; btn.querySelector('.lctx').textContent = IS_PHONE ? `แจ้งซื้อแพ็กเกจ ${p.name} · ${p.price} บาท ทาง LINE` : 'เครื่องนี้มี LINE? เปิด LINE เลย'; qbtn.querySelector('.lctx').textContent = IS_PHONE ? 'ไม่มี LINE ในเครื่องนี้? ให้โทรศัพท์สแกน QR' : `ซื้อ ${p.name} · ${p.price} บาท · ให้โทรศัพท์สแกน QR`; root.querySelectorAll('.plan').forEach((b, i) => b.classList.toggle('on', i === sel)); };
   root.querySelectorAll('.plan').forEach(b => b.addEventListener('click', () => { sel = +b.dataset.p; paintBtn(); }));
   $('#' + pfx + 'pay', root).addEventListener('click', () => payPlan(LIC.PLANS[sel]));
+  $('#' + pfx + 'scan', root).addEventListener('click', () => openScan(t => { $('#' + pfx + 'c', root).value = t; $('#' + pfx + 'go', root).click(); }));
   qbtn.addEventListener('click', () => phoneQr(LIC.PLANS[sel], () => $('#' + pfx + 'jump', root).click()));
   btn.addEventListener('click', () => { const p = LIC.PLANS[sel]; lineOpen(`ซื้อโน้ตเนตร ${p.name} ${p.price} บาท`); }); // short and exact: it is also the keyword the LINE OA auto-replies to
   $('#' + pfx + 'jump', root).onclick = () => { const h = $('#' + pfx + 'have', root); h.scrollIntoView({ behavior: 'smooth', block: 'center' }); h.classList.remove('pulse'); void h.offsetWidth; h.classList.add('pulse'); };
@@ -2377,9 +2405,9 @@ const devNote = max => !max ? '' : max === 1 ? `
 ` : `
 📱 รหัสนี้ใช้ได้พร้อมกัน ${max} เครื่อง ถ้านำไปใส่เครื่องที่ ${max + 1} เครื่องที่ใส่ไว้นานที่สุดจะใช้ไม่ได้ (วันที่เหลือจะย้ายไปเครื่องใหม่)
 `;
-const licMessage = (code, days, day, max) => `ขอบคุณที่สนับสนุนโน้ตเนตรครับ 🙏
+const licMessage = (code, days, day, max, real) => `ขอบคุณที่สนับสนุนโน้ตเนตรครับ 🙏
 นี่คือรหัสปลดล็อก แพ็กเกจ ${planName(days)}
-ใช้ได้ถึง ${dayStr((day == null ? dayNum() : day) + days - 1)} (นับวันตั้งแต่วันที่ออกรหัส)
+ใช้ได้ถึง ${dayStr((day == null ? dayNum() : day) + Math.max(days, real || days) - 1)}${real > days ? ` (รวม Bonus ฟรี ${real - days} วัน)` : ''} · นับวันตั้งแต่วันที่ออกรหัส
 
 ${code}
 
@@ -2387,6 +2415,7 @@ ${code}
 1. เปิดแอปโน้ตเนตร แตะ ☰ (เมนู)
 2. แตะการ์ดสีเขียวบนสุด “สถานะการใช้งาน”
 3. แตะ “มีรหัสแล้ว? ใส่ที่นี่” แล้ววางรหัสด้านบน กด “ใส่รหัส”
+   (หรือกด “📷 สแกน QR รหัส” แล้วสแกน QR ในรูปการ์ดที่ส่งให้)
 
 ${devNote(max)}
 กรุณาใส่รหัสในแอปโดยเร็ว เพราะวันนับตั้งแต่วันที่ออกรหัส ถ้ามีปัญหาทักมาได้เลยครับ\n\n💡 ถ้าซื้อเพิ่มตอนที่รหัสเก่ายังไม่หมด ใส่รหัสใหม่ต่อได้เลย วันจะนับต่อจากเดิม ไม่เสียวัน`;
@@ -2512,7 +2541,7 @@ function openOwner(onclose) {
     const file = () => new File([blob], `โน้ตเนตร-${it.days}วัน.png`, { type: 'image/png' });
     r.el.addEventListener('click', async e => {
       const b = e.target.closest('[data-r]'); if (!b) return; const k = b.dataset.r;
-      if (k === 'msg') copyText(licMessage(it.code, it.days, it.day, it.max)); else if (k === 'code') copyText(it.code);
+      if (k === 'msg') copyText(licMessage(it.code, it.days, it.day, it.max, it.real)); else if (k === 'code') copyText(it.code);
       else if (!blob) toast('การ์ดยังสร้างไม่เสร็จ');
       else if (k === 'share') { try { if (navigator.canShare && navigator.canShare({ files: [file()] })) await navigator.share({ files: [file()] }); else throw new Error('x'); } catch (err) { if (err && err.name === 'AbortError') return; toast('แชร์จากที่นี่ไม่ได้ กดค้างที่รูป แล้วเลือก บันทึกรูปภาพ'); } }
       else if (k === 'save') { try { if (navigator.canShare && navigator.canShare({ files: [file()] })) await navigator.share({ files: [file()] }); else { const a = document.createElement('a'); a.href = url; a.download = file().name; document.body.append(a); a.click(); a.remove(); } } catch { /* cancelled */ } }
@@ -2548,7 +2577,7 @@ function openOwner(onclose) {
         if (!name && !(await confirmDel('ยังไม่ได้ใส่ชื่อลูกค้า', 'ถ้าไม่ใส่ชื่อ จะค้นหาและดูในหลังบ้านไม่ได้ว่ารหัสนี้ให้ใคร', 'ออกรหัสโดยไม่ใส่ชื่อ'))) { $('#ownNote', s.el).focus(); return; }
         const code = await ownerIssue(dur, name, 90, dev, maxDev), days = dur, mx = dev ? 1 : maxDev; maxDev = 1; paint(); result(code, days, name, mx); loadSv();
       }
-      else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day, it.max)); }
+      else if (a === 'cp') { const it = ISS()[+e.target.closest('[data-i]').dataset.i]; copyText(licMessage(it.code, it.days, it.day, it.max, it.real)); }
       else if (a === 'stop') {
         const btn = e.target.closest('[data-o]'), i = +btn.dataset.i, it = ISS()[i]; if (!it) return;
         const resume = !!it.stop;
