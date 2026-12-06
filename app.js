@@ -2413,7 +2413,7 @@ async function makeCard(it) {
   g.fillStyle = ac; g.font = F(600, 34); g.fillText('แพ็กเกจ', 108, y + 52); g.fillStyle = '#ffffff'; g.font = F(600, 104); g.fillText(it.days + ' วัน', 108, y + 150);
   if (price) { g.textAlign = 'right'; g.fillStyle = '#e9f2ed'; g.font = F(400, 32); g.fillText('มูลค่า', W - 108, y + 74); g.fillStyle = ac; g.font = F(600, 62); g.fillText(price.toLocaleString('en-US') + ' บาท', W - 108, y + 140); g.textAlign = 'left'; }
   y += 188 + 54; g.fillStyle = '#8da398'; g.font = F(400, 32); g.fillText('ใช้ได้ถึงวันที่', 72, y); g.fillStyle = '#ffffff'; g.font = F(600, 54); g.fillText(dayStr(it.day + real - 1), 72, y + 62);
-  if (bonus) { const t = `แถมให้ ${bonus} วัน`; g.font = F(600, 34); const w = g.measureText(t).width + 64; g.fillStyle = '#fbbf24'; rr(W - 72 - w, y - 26, w, 70, 35); g.fill(); g.fillStyle = '#2a1d00'; g.textAlign = 'center'; g.fillText(t, W - 72 - w / 2, y + 22); g.textAlign = 'left'; }
+  if (bonus) { const t = `Bonus ฟรี ${bonus} วัน`; g.font = F(600, 34); const w = g.measureText(t).width + 64; g.fillStyle = '#fbbf24'; rr(W - 72 - w, y - 26, w, 70, 35); g.fill(); g.fillStyle = '#2a1d00'; g.textAlign = 'center'; g.fillText(t, W - 72 - w / 2, y + 22); g.textAlign = 'left'; }
   y += 62 + 40;
   const q = qrcode(0, 'M'); q.addData(it.code); q.make(); const n = q.getModuleCount(), box = 480, cell = Math.floor(box / (n + 8)), qs = cell * (n + 8), qx = (W - qs) / 2;
   g.fillStyle = '#ffffff'; rr(qx - 14, y - 14, qs + 28, qs + 28, 30); g.fill(); g.fillStyle = '#000000';
