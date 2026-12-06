@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-c';
+const BUILD = 'sheet-2026-12-18-d';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -577,7 +577,7 @@ async function deletePage() {
   const song = curSong(); if (!song) return;
   if (song.n < 2) { toast('เพลงนี้มีหน้าเดียว ลบทั้งเพลงได้ที่เมนู → จัดการเพลง'); return; }
   const pg = S.page;
-  if (!(await confirmDel(`ลบหน้า ${pg + 1} ของ “${song.name}”?`, 'ลบเฉพาะหน้านี้ หน้าอื่นยังอยู่ (รอยปากกาและการครอปของหน้านี้หายไปด้วย)', 'ลบหน้านี้'))) return;
+  if (!(await confirmDel(`ลบหน้า ${pg + 1} ของ “${song.name}”?`, 'ลบเฉพาะหน้านี้ หน้าอื่นยังอยู่ (ที่เขียนไว้และการครอปของหน้านี้หายไปด้วย)', 'ลบหน้านี้'))) return;
   try { await reorderPages(song, [...Array(song.n).keys()].filter(i => i !== pg)); logEv(`ลบหน้า ${pg + 1}`); S.page = Math.min(pg, song.n - 1); showPage(); } catch (err) { toast('ลบหน้าไม่สำเร็จ: ' + (err.message || err)); }
 }
 function pageBtnsPaint() { const song = curSong(); const l = $('#emvl'), r = $('#emvr'), d = $('#edelp'); if (!l) return; l.disabled = !song || S.page <= 0; r.disabled = !song || S.page >= song.n - 1; d.disabled = !song || song.n < 2; }
@@ -844,7 +844,7 @@ function openMenu() {
     <div class="mg">การแสดงผล</div><div class="mcard">
       ${row('fs', '⛶', 'โหมดอ่านเต็มจอ', 'แถบพับเองหลังไม่แตะ 4–5 วินาที', FS.on ? 'on' : 'off')}
       ${row('trim', '▣', 'ตัดขอบขาวอัตโนมัติ', 'ขยายโน้ตให้ใหญ่ขึ้น', CROP.on ? 'on' : 'off')}
-      ${row('ann', '✎', 'แสดงรอยที่เขียนบนโน้ต', 'เปิด/ปิดการแสดง ยังเก็บรอยไว้', ANN.show ? 'on' : 'off')}
+      ${row('ann', '✎', 'แสดงที่เขียนไว้บนโน้ต', 'เปิด/ปิดการแสดง ของที่เขียนไว้ไม่หาย', ANN.show ? 'on' : 'off')}
       ${row('topbar', '▤', 'ขอบบนของจอ', 'โน้ตเต็มขอบ / แถบดำ / แถบขาว')}
     </div>
     <div class="mg">ข้อมูล</div><div class="mcard">
@@ -1171,10 +1171,10 @@ async function shareScores(wholeSet, rec) { // prepare the pictures, then one bu
   if (!files.length) { toast('ไม่พบรูปโน้ต'); return; }
   let zipFile = null; const PER = 10, batches = []; for (let i = 0; i < files.length; i += PER) batches.push(files.slice(i, i + PER));
   const title = rec ? rec.name : wholeSet ? (activeSet() ? activeSet().name : 'คิวเล่น') : songs[0].name, mb = files.reduce((q, f) => q + f.size, 0) / 1048576;
-  const s = sheet(`<h3>พร้อมส่งแล้ว</h3><p class="sub">${files.length} รูป · ${songs.length} เพลง · ${marks ? 'รวมรอยที่เขียนไว้' : 'ต้นฉบับสะอาด'}</p>
+  const s = sheet(`<h3>พร้อมส่งแล้ว</h3><p class="sub">${files.length} รูป · ${songs.length} เพลง · ${marks ? 'รวมที่เขียนไว้บนโน้ต' : 'ต้นฉบับสะอาด'}</p>
     <button class="btn" data-all="1" style="width:100%">ส่งทั้งหมดทีเดียว (${files.length} รูป)</button>
     <p class="sub" style="margin:4px 0 10px">ถ้าแอปปลายทางรับรูปได้จำกัด (เช่น LINE) หรือเครื่องช้า ให้ส่งเป็นกลุ่มด้านล่างแทน</p>
-    <div id="zbox"><button class="btn o" data-zipprep="1" style="width:100%">ส่งเป็นไฟล์ ZIP ไฟล์เดียว</button><p class="sub" style="margin:4px 0 10px">ผู้รับที่ใช้โน้ตเนตรเปิดนำเข้าได้เลย ได้ครบทั้งชุด${marks ? ' พร้อมรอยที่เขียน' : ''}</p></div>
+    <div id="zbox"><button class="btn o" data-zipprep="1" style="width:100%">ส่งเป็นไฟล์ ZIP ไฟล์เดียว</button><p class="sub" style="margin:4px 0 10px">ผู้รับที่ใช้โน้ตเนตรเปิดนำเข้าได้เลย ได้ครบทั้งชุด${marks ? ' พร้อมที่เขียนไว้บนโน้ต' : ''}</p></div>
     ${batches.length > 1 ? `<p class="sub" style="margin:0 0 6px"><b>หรือส่งทีละกลุ่ม</b> (${PER} รูปต่อกลุ่ม)</p>` : ''}
     <div class="shb">${batches.length < 2 ? '' : batches.map((b, i) => `<button class="btn o" data-b="${i}">${batches.length > 1 ? `ส่งรูปที่ ${i * PER + 1}–${i * PER + b.length}` : 'ส่งรูป'}</button>`).join('')}</div><div class="row2"><button class="btn o" data-x="1">ปิด</button></div>`);
   s.el.addEventListener('click', async e => {
@@ -1203,7 +1203,7 @@ function openSetMore() { // the less-used things (typing a list, sending) live o
     ${hasQ ? `<button data-sm="song"><span class="ic">⇪</span><span>ส่งโน้ตเพลงนี้<small>รูปทุกหน้า · AirDrop / LINE</small></span></button>
     <button data-sm="set"><span class="ic">⇪</span><span>ส่งโน้ตทั้งชุด<small>รูปของทุกเพลงในชุดหรือคิว</small></span></button>
     <button data-sm="text"><span class="ic">⇪</span><span>ส่งรายชื่อเป็นข้อความ<small>สำหรับคนที่ใช้โน้ตเนตรเหมือนกัน</small></span></button>` : ''}
-    <button data-sm="marks"><span class="ic">✎</span><span>แนบรอยที่เขียนตอนส่งรูป<small id="smk">${shareMarksOn() ? 'เปิดอยู่ รูปมีไฮไลต์ ปากกา และการครอป' : 'ปิดอยู่ ส่งต้นฉบับสะอาด'}</small></span></button></div>`);
+    <button data-sm="marks"><span class="ic">✎</span><span>ส่งรูปพร้อมที่เขียนไว้บนโน้ต<small id="smk">${shareMarksOn() ? 'เปิดอยู่ รูปมีไฮไลต์ ปากกา และการครอป' : 'ปิดอยู่ ส่งต้นฉบับสะอาด'}</small></span></button></div>`);
   s.el.addEventListener('click', e => {
     const b = e.target.closest('[data-sm]'); if (!b) return; const k = b.dataset.sm;
     if (k === 'marks') { const on = !shareMarksOn(); try { localStorage.setItem('sheet:sharemarks', on ? '1' : '0'); } catch { /* ok */ } $('#smk', s.el).textContent = on ? 'เปิดอยู่ รูปมีไฮไลต์ ปากกา และการครอป' : 'ปิดอยู่ ส่งต้นฉบับสะอาด'; return; }
@@ -1271,7 +1271,7 @@ function chipMenu(x, anchor) {
     { ic: '✎', t: 'เปลี่ยนชื่อ', fn: () => renameSet(x) },
     { ic: '⇪', t: 'ส่งโน้ตชุดนี้เป็นรูป', s: 'AirDrop / LINE', fn: () => shareScores(true, x) },
     { ic: '⇪', t: 'ส่งรายชื่อเป็นข้อความ', s: 'สำหรับคนที่ใช้โน้ตเนตรเหมือนกัน', fn: () => shareSet(x) },
-    { ic: '✎', t: 'แนบรอยที่เขียนตอนส่งรูป: ' + (shareMarksOn() ? 'เปิด' : 'ปิด'), keep: true, fn: b => { const on = !shareMarksOn(); try { localStorage.setItem('sheet:sharemarks', on ? '1' : '0'); } catch { /* ok */ } b.querySelector('.pt').firstChild.textContent = 'แนบรอยที่เขียนตอนส่งรูป: ' + (on ? 'เปิด' : 'ปิด'); } },
+    { ic: '✎', t: 'ส่งรูปพร้อมที่เขียนไว้บนโน้ต: ' + (shareMarksOn() ? 'เปิด' : 'ปิด'), keep: true, fn: b => { const on = !shareMarksOn(); try { localStorage.setItem('sheet:sharemarks', on ? '1' : '0'); } catch { /* ok */ } b.querySelector('.pt').firstChild.textContent = 'ส่งรูปพร้อมที่เขียนไว้บนโน้ต: ' + (on ? 'เปิด' : 'ปิด'); } },
     ...(x.locked ? [{ ic: '🔑', t: 'เปลี่ยนรหัส', fn: () => changePin() }] : []),
     { ic: x.locked ? '🔓' : '🔒', t: x.locked ? 'ปลดล็อกชุดนี้' : 'ล็อกชุดนี้', s: x.locked ? 'ต้องใส่รหัสก่อน' : 'กันเผลอลบชุด (ต้องใส่รหัสก่อนลบ)', fn: () => toggleLock(x) },
     { ic: '🗑', t: 'ลบชุด', s: x.locked ? '🔒 ต้องใส่รหัส' : 'โน้ตในเครื่องไม่ถูกลบ', bad: true, fn: () => deleteSet(x) },
@@ -1569,7 +1569,7 @@ async function annLoad(id, page) {
 }
 function annSave() {
   bumpShare(); const p = ANN.page; if (!p) return; const k = annKey(p.id, p.page); ANN.cache.set(k, ANN.strokes);
-  (ANN.strokes.length ? TH.put(k, { v: 1, strokes: ANN.strokes }) : TH.run('readwrite', st => st.delete(k))).catch(() => toast('บันทึกรอยที่วาดไม่สำเร็จ'));
+  (ANN.strokes.length ? TH.put(k, { v: 1, strokes: ANN.strokes }) : TH.run('readwrite', st => st.delete(k))).catch(() => toast('บันทึกที่เขียนไว้ไม่สำเร็จ'));
 }
 function pageGeom() {
   const img = $('#pg'); if (!img.naturalWidth) return null;
@@ -1687,7 +1687,7 @@ function buildEtb() {
     if (a === 'tool') { ANN.tool = b.dataset.v; $('#esz').hidden = true; } else if (a === 'color') { ANN.color = b.dataset.v; if (ANN.tool === 'e') ANN.tool = 'h'; }
     else if (a === 'undo') annUndo(); else if (a === 'redo') annRedo();
     else if (a === 'prev') turn(-1); else if (a === 'next') turn(1);
-    else if (a === 'clear') { if (ANN.strokes.length && await confirmDel('ล้างรอยที่วาดทั้งหน้านี้?', 'รูปโน้ตไม่ถูกลบ ลบแค่รอยที่วาดไว้', 'ล้างรอย')) { ANN.undo.push(ANN.strokes); ANN.redo = []; ANN.strokes = []; annSave(); annRender(); } }
+    else if (a === 'clear') { if (ANN.strokes.length && await confirmDel('ลบที่เขียนไว้ทั้งหน้านี้?', 'รูปโน้ตไม่ถูกลบ ลบแค่ที่เขียนไว้ด้วยปากกา/ไฮไลต์', 'ล้างรอย')) { ANN.undo.push(ANN.strokes); ANN.redo = []; ANN.strokes = []; annSave(); annRender(); } }
     else if (a === 'crop') return startCrop();
     else if (a === 'done') exitEdit();
     etbPaint();
@@ -2251,7 +2251,7 @@ const HELP = [
   ['เพิ่มเพลงของคุณ', ADD_HTML + clip('help-add-photos', 'เพิ่มหลายรูป แยกเป็นเพลง') + clip('help-add-zip', 'เพิ่มหลายเพลงด้วย ZIP')],
   ['เปิดเพลงและคิว', `<ul class="hlist"><li><b>แตะปุ่ม <span class="hk">＋</span> ล่างขวา แล้วค้นหาเพลง</b><small>แตะที่เพลง = เพิ่มแล้วปิด กดค้าง = เพิ่มต่อได้หลายเพลง</small></li><li><b>“ถัดไป” กับ “ท้ายคิว”</b><small>ถัดไป = เล่นต่อจากเพลงที่เปิดอยู่ ท้ายคิว = ต่อท้ายรายการ โดยไม่ต้องปิดเพลงที่เล่นอยู่</small></li><li><b>เปลี่ยนหน้า / เปลี่ยนเพลง</b><small>ปัดหรือแตะขอบจอด้านซ้าย-ขวา หรือแตะป้าย “เพลงต่อไป” ด้านล่าง</small></li></ul>${clip('help-queue', 'เปิดเพลงต่อไป')}`],
   ['ชุดเพลงสำหรับแต่ละงาน', `<ul class="hlist"><li><b>แตะ “＋ ชุดใหม่” ด้านบน</b><small>เริ่มชุดว่าง / พิมพ์รายการเพลง / บันทึกคิวที่มีเป็นชุด</small></li><li><b>วางรายชื่อเพลงจากไลน์ได้ทีเดียว</b><small>เลือก “พิมพ์รายการเพลง” แล้ววางทีละบรรทัด แอปหาโน้ตและเรียงให้เอง</small></li><li><b>กดค้างที่ชื่อชุด</b><small>เปลี่ยนชื่อ ล็อกชุดด้วยรหัส ส่งให้เพื่อน หรือลบ</small></li></ul>${clip('help-sets', 'สร้างชุดเพลง')}`],
-  ['เขียนโน้ตกำกับ', `<ul class="hlist"><li><b>แตะปุ่ม <span class="hk">✎</span> ด้านบนตอนเปิดโน้ต</b><small>ปากกา ไฮไลต์ ยางลบ ครอปหน้า ย้อนกลับ/ทำซ้ำ เก็บรอยไว้กับหน้านั้น</small></li></ul>${clip('help-annotate', 'เขียนโน้ต')}`],
+  ['เขียนโน้ตกำกับ', `<ul class="hlist"><li><b>แตะปุ่ม <span class="hk">✎</span> ด้านบนตอนเปิดโน้ต</b><small>ปากกา ไฮไลต์ ยางลบ ครอปหน้า ย้อนกลับ/ทำซ้ำ เก็บที่เขียนไว้กับหน้านั้น</small></li></ul>${clip('help-annotate', 'เขียนโน้ต')}`],
   ['ซื้อแพ็กเกจและใส่รหัส', `<ul class="hlist"><li><b>เมนู → แถบสถานะด้านบน</b><small>เลือกแพ็กเกจ แล้วกด “แจ้งซื้อทาง LINE” จะได้ QR โอนเงินกลับมา</small></li><li><b>โอนแล้วส่งสลิปในแชต</b><small>ผู้พัฒนาส่งรหัสปลดล็อกกลับมา คัดลอกแล้ววางในช่อง “ได้รับรหัสแล้ว?” กด “ใส่รหัส”</small></li></ul>`]
 ];
 /* translate a page with the iPad's own tools: a plain full-size picture where text can be selected (Live Text → แปล), nothing leaves the app */
