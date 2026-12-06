@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-d';
+const BUILD = 'sheet-2026-12-18-e';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -2248,7 +2248,7 @@ const ADD_HTML = `<ul class="hlist">
 const clip = (f, t) => `<button type="button" class="hplay" data-clip="${f}"><span>▶</span> ดูคลิปสั้น · ${t}</button>`;
 const HELP = [
   ['ติดตั้งลงหน้าจอโฮม', null],
-  ['เพิ่มเพลงของคุณ', ADD_HTML + clip('help-add-photos', 'เพิ่มหลายรูป แยกเป็นเพลง') + clip('help-add-zip', 'เพิ่มหลายเพลงด้วย ZIP')],
+  ['เพิ่มเพลงของคุณ', ADD_HTML + clip('help-add-photos', 'เพิ่มหลายรูป แยกเป็นเพลง') + clip('help-add-zip', 'เพิ่มหลายเพลงด้วย ZIP') + clip('help-import-zip', 'ละเอียด · เตรียมไฟล์ ZIP แล้วนำเข้า (รวมหน้าอัตโนมัติ)') + clip('help-import-photos', 'ละเอียด · นำเข้าจากรูป + เพิ่มหน้าให้เพลงเดียวกัน')],
   ['เปิดเพลงและคิว', `<ul class="hlist"><li><b>แตะปุ่ม <span class="hk">＋</span> ล่างขวา แล้วค้นหาเพลง</b><small>แตะที่เพลง = เพิ่มแล้วปิด กดค้าง = เพิ่มต่อได้หลายเพลง</small></li><li><b>“ถัดไป” กับ “ท้ายคิว”</b><small>ถัดไป = เล่นต่อจากเพลงที่เปิดอยู่ ท้ายคิว = ต่อท้ายรายการ โดยไม่ต้องปิดเพลงที่เล่นอยู่</small></li><li><b>เปลี่ยนหน้า / เปลี่ยนเพลง</b><small>ปัดหรือแตะขอบจอด้านซ้าย-ขวา หรือแตะป้าย “เพลงต่อไป” ด้านล่าง</small></li></ul>${clip('help-queue', 'เปิดเพลงต่อไป')}`],
   ['ชุดเพลงสำหรับแต่ละงาน', `<ul class="hlist"><li><b>แตะ “＋ ชุดใหม่” ด้านบน</b><small>เริ่มชุดว่าง / พิมพ์รายการเพลง / บันทึกคิวที่มีเป็นชุด</small></li><li><b>วางรายชื่อเพลงจากไลน์ได้ทีเดียว</b><small>เลือก “พิมพ์รายการเพลง” แล้ววางทีละบรรทัด แอปหาโน้ตและเรียงให้เอง</small></li><li><b>กดค้างที่ชื่อชุด</b><small>เปลี่ยนชื่อ ล็อกชุดด้วยรหัส ส่งให้เพื่อน หรือลบ</small></li></ul>${clip('help-sets', 'สร้างชุดเพลง')}`],
   ['เขียนโน้ตกำกับ', `<ul class="hlist"><li><b>แตะปุ่ม <span class="hk">✎</span> ด้านบนตอนเปิดโน้ต</b><small>ปากกา ไฮไลต์ ยางลบ ครอปหน้า ย้อนกลับ/ทำซ้ำ เก็บที่เขียนไว้กับหน้านั้น</small></li></ul>${clip('help-annotate', 'เขียนโน้ต')}`],
