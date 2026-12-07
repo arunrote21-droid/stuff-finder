@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-g';
+const BUILD = 'sheet-2026-12-18-h';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1846,6 +1846,7 @@ function enterEdit() {
   logEv('เข้าโหมดแก้ไข');
   if (!curSong()) return; S.edit = true; ANN.undo = []; ANN.redo = []; clearTimeout(FS.t);
   $('#app').classList.add('reading', 'editing'); $('#etb').hidden = false; $('#enmi').value = curSong().name; $('#enm').hidden = false; $('#enm')._place?.(); pageBtnsPaint(); dotPaint(); etbPaint(); annRender(); void 0;
+  if (Z.home > 1) { let seen = null; try { seen = localStorage.getItem('sheet:hint2f'); } catch { /* private mode */ } if (!seen) { try { localStorage.setItem('sheet:hint2f', '1'); } catch { /* ok */ } toast('เลื่อนโน้ตขึ้นลงด้วย 2 นิ้ว · นิ้วเดียวใช้เขียน'); } }
 }
 async function exitEdit() { logEv('ออกโหมดแก้ไข'); closeMeta(); if (CROP.editing) endCrop(false); try { await saveEditName(); } catch { /* keep going */ } $('#enm').hidden = true; $('#esz').hidden = true; S.edit = false; ANN.cur = null; $('#app').classList.remove('editing', 'reading'); $('#etb').hidden = true; annRender(); chromeArm(); }
 function toggleAnn() { ANN.show = !ANN.show; try { localStorage.setItem('sheet:ann', ANN.show ? '1' : '0'); } catch { /* private mode */ } annRender(); void 0; }
@@ -1962,7 +1963,7 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
     if (!ptrs.has(e.pointerId)) return; const pt = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
     if (!g) return;
     if (g.mode === 'draw') { annEnd(); g = null; return; }
-    if (g.mode === 'pinch') { if (ptrs.size < 2) { if (Z.s < Z.home * 1.15) { if (zoomed()) zanim(); resetZoom(); } const [rest] = [...ptrs.values()]; g = rest ? { mode: 'one', x0: rest.x, y0: rest.y, tx0: Z.tx, ty0: Z.ty, t: Date.now(), moved: true, ignore: true } : null; } return; }
+    if (g.mode === 'pinch') { if (ptrs.size < 2) { if (Z.s < Z.home * 1.15) { if (zoomed()) zanim(); Z.s = Z.home; clampZ(); applyZoom(); } /* back to the home size, but keep where you scrolled to (landscape page-width view) */ const [rest] = [...ptrs.values()]; g = rest ? { mode: 'one', x0: rest.x, y0: rest.y, tx0: Z.tx, ty0: Z.ty, t: Date.now(), moved: true, ignore: true } : null; } return; }
     if (g.mode === 'one' && g.moved && (g.vscroll || zoomed()) && g.vs && g.vs.length > 1) { // a quick flick keeps gliding
       const now = performance.now(), last = g.vs[g.vs.length - 1]; let first = g.vs[0]; for (const q of g.vs) if (now - q.t <= 110) { first = q; break; }
       const dtv = last.t - first.t; if (now - last.t < 70 && dtv > 8) { let vx = (last.x - first.x) / dtv, vy = (last.y - first.y) / dtv; if (!zoomed() && Z.home > 1) vx = 0; const sp = Math.hypot(vx, vy); if (sp > 0.25) { const cap = Math.min(1, 4 / sp); startFling(vx * cap, vy * cap); } }
