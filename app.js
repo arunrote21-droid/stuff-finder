@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-j';
+const BUILD = 'sheet-2026-12-18-k';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1610,10 +1610,10 @@ async function inkBuild() {
       const a = 255 - m; d[i] = 255 - (255 - d[i]) * 255 / a; d[i + 1] = 255 - (255 - d[i + 1]) * 255 / a; d[i + 2] = 255 - (255 - d[i + 2]) * 255 / a; d[i + 3] = a * d[i + 3] / 255;
     }
     g.putImageData(id, 0, 0);
-    const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) return;
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('สร้างรูปหมึกไม่ได้');
     if ($('#pg').src !== key) return; // the page changed while this was being made
     if (INK.url) URL.revokeObjectURL(INK.url); INK.url = URL.createObjectURL(blob); INK.src = key; el.src = INK.url; el.hidden = false; applyZoom();
-  } catch { /* the plain colour layer still works */ } finally { if (INK.busy === key) INK.busy = ''; }
+  } catch (err) { logEv('ไฮไลต์ใต้โน้ตสร้างไม่สำเร็จ: ' + ((err && err.message) || err)); if (!INK.warned) { INK.warned = true; toast('ไฮไลต์ใต้โน้ต: ทำงานไม่สำเร็จ (' + (((err && err.message) || String(err)).slice(0, 40)) + ')'); } } finally { if (INK.busy === key) INK.busy = ''; }
 }
 function annRender() {
   const sv = $('#annsvg'), sn = $('#annsvgn'); if (!sv || !sn) return; const g = pageGeom(), list = ANN.cur && ANN.cur.t !== 'e' ? [...ANN.strokes, ANN.cur] : ANN.strokes;
