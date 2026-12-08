@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-i';
+const BUILD = 'sheet-2026-12-18-j';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -1620,17 +1620,18 @@ function annRender() {
   const on = (ANN.show || S.edit) && g && list.length; sv.style.display = sn.style.display = on ? '' : 'none'; if (!on) { sv.innerHTML = sn.innerHTML = ''; inkHide(); return; }
   for (const x of [sv, sn]) { x.setAttribute('width', g.W); x.setAttribute('height', g.H); }
   const LIGHT = { '#ef4444': '#ff7a7a', '#22c55e': '#5dff8f', '#3b82f6': '#6fa9ff', '#facc15': '#ffe34d', '#f97316': '#ffa05a', '#a855f7': '#c99bff', '#ec4899': '#ff7fbd' };
-  let multiply = '', normal = '';
+  let multiply = '', normal = ''; const hgM = new Map(), hgN = new Map();
   for (const k of list) {
     const dk = strokeDark(k), d = annPathD(k.pts.length < 4 ? [...k.pts, k.pts[0] + 0.0005, k.pts[1]] : k.pts, g), w = k.w * g.dw, c = dk ? (LIGHT[k.c] || k.c) : k.c;
     if (k.t === 'h') { // highlighter: tints the page like a marker (multiply) on light pages, plain translucent colour on dark ones
-      const o = k.o != null ? k.o : (dk ? 0.8 : 0.45), p = `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${o}"/>`;
-      if (dk) normal += p; else multiply += p;
+      const o = k.o != null ? k.o : (dk ? 0.8 : 0.45), p = `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const grp = dk ? hgN : hgM, gk = c + '|' + o; (grp.get(gk) || grp.set(gk, { o, s: '' }).get(gk)).s += p; // strokes of one colour are one shape: going over a place twice does not make it darker
     } else { // pen: solid ink, never blended; on dark pages a thin light edge keeps it readable
       const o = k.o != null ? k.o : 1, halo = dk && o > 0.5 ? `<path d="${d}" fill="none" stroke="#fff" stroke-opacity="${(0.85 * o).toFixed(2)}" stroke-width="${(w + 3).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>` : '';
       normal += halo + `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${o}"/>`;
     }
   }
+  for (const v of hgM.values()) multiply += `<g opacity="${v.o}">${v.s}</g>`; for (const v of hgN.values()) normal = `<g opacity="${v.o}">${v.s}</g>` + normal; // highlights first, pen on top
   sv.innerHTML = multiply; sn.innerHTML = normal;
   if (multiply) inkBuild(); else if (!$('#pgink').hidden) inkHide();
 }
