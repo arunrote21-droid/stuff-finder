@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-h';
+const BUILD = 'sheet-2026-12-18-i';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -252,7 +252,7 @@ function applyZoom() {
   const img = $('#pg'); img.style.transformOrigin = '0 0'; img.style.willChange = 'transform'; clearTimeout(applyZoom.t); applyZoom.t = setTimeout(() => { img.style.willChange = 'auto'; if (Z.s > 1.05) logEv('ซูม x' + Z.s.toFixed(1)); }, 700);
   const base = cropBase(), z = (Z.s === 1 && !Z.tx && !Z.ty) ? '' : `translate(${Z.tx}px,${Z.ty}px) scale(${Z.s})`;
   img.style.transform = (z + ' ' + base).trim();
-  for (const sv of [$('#annsvg'), $('#annsvgn')]) if (sv) { sv.style.transformOrigin = '0 0'; sv.style.transform = img.style.transform; }
+  for (const sv of [$('#annsvg'), $('#pgink'), $('#annsvgn')]) if (sv) { sv.style.transformOrigin = '0 0'; sv.style.transform = img.style.transform; }
   $('#zoomBtn').textContent = zoomed() ? '⤢' : '🔍';
 }
 function clampZ() {
@@ -314,7 +314,7 @@ async function showPage() {
   S.page = Math.min(Math.max(0, S.page), song.n - 1);
   const [url, box, man] = await Promise.all([pageUrl(song, S.page), CROP.on ? inkBox(song.id, S.page) : null, cropGet(song.id, S.page)]); if (tok !== pageToken) return;
   CROP.manual = !!man; CROP.box = man || box; await annSetPage(song, S.page); if (tok !== pageToken) return;
-  if (url) img.src = url; else img.removeAttribute('src');
+  inkHide(); if (url) img.src = url; else img.removeAttribute('src');
   try { await img.decode(); } catch { /* shown anyway */ } if (tok !== pageToken) return;
   if (!zoomed()) resetZoom(); else applyZoom(); annRender(); dotPaint(); schedulePrep(4000); $('#editBtn').hidden = false; logEv(`เปิด “${song.name.slice(0, 24)}” หน้า ${S.page + 1}/${song.n}`);
   $('#tPage').hidden = false; $('#tPage').textContent = `หน้า ${S.page + 1}/${song.n}`; $('#zoomBtn').hidden = false; $('#trBtn').hidden = !song.doc;
@@ -1592,9 +1592,32 @@ function strokeDark(k, G = ANN.grid) {
   const pad = (k.w || 0.01) * 1.5, ax = Math.max(0, Math.floor((x0 - pad) * G.W)), bx = Math.min(G.W - 1, Math.ceil((x1 + pad) * G.W)), ay = Math.max(0, Math.floor((y0 - pad) * G.H)), by = Math.min(G.H - 1, Math.ceil((y1 + pad) * G.H));
   let sum = 0, n = 0; for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) { sum += G.a[y * G.W + x]; n++; } return n > 0 && sum / n < 110;
 }
+/* highlighter under the notes: a copy of the page where only the ink is kept (white becomes see-through) is laid over the colour, so the notes stay black and sharp
+   whatever the browser does with blend modes */
+const INK = { src: '', url: '', busy: '' };
+function inkHide() { const el = $('#pgink'); if (!el) return; el.hidden = true; el.removeAttribute('src'); if (INK.url) { URL.revokeObjectURL(INK.url); INK.url = ''; } INK.src = ''; }
+async function inkBuild() {
+  const im = $('#pg'), el = $('#pgink'), key = im && im.src; if (!el || !key || !im.naturalWidth) return;
+  if (INK.src === key && INK.url) { el.hidden = false; return; }
+  if (INK.busy === key) return; INK.busy = key;
+  try {
+    const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h);
+    const id = g.getImageData(0, 0, w, h), d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const m = Math.min(d[i], d[i + 1], d[i + 2]);
+      if (m >= 232) { d[i + 3] = 0; continue; }
+      const a = 255 - m; d[i] = 255 - (255 - d[i]) * 255 / a; d[i + 1] = 255 - (255 - d[i + 1]) * 255 / a; d[i + 2] = 255 - (255 - d[i + 2]) * 255 / a; d[i + 3] = a * d[i + 3] / 255;
+    }
+    g.putImageData(id, 0, 0);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) return;
+    if ($('#pg').src !== key) return; // the page changed while this was being made
+    if (INK.url) URL.revokeObjectURL(INK.url); INK.url = URL.createObjectURL(blob); INK.src = key; el.src = INK.url; el.hidden = false; applyZoom();
+  } catch { /* the plain colour layer still works */ } finally { if (INK.busy === key) INK.busy = ''; }
+}
 function annRender() {
   const sv = $('#annsvg'), sn = $('#annsvgn'); if (!sv || !sn) return; const g = pageGeom(), list = ANN.cur && ANN.cur.t !== 'e' ? [...ANN.strokes, ANN.cur] : ANN.strokes;
-  const on = (ANN.show || S.edit) && g && list.length; sv.style.display = sn.style.display = on ? '' : 'none'; if (!on) { sv.innerHTML = sn.innerHTML = ''; return; }
+  const on = (ANN.show || S.edit) && g && list.length; sv.style.display = sn.style.display = on ? '' : 'none'; if (!on) { sv.innerHTML = sn.innerHTML = ''; inkHide(); return; }
   for (const x of [sv, sn]) { x.setAttribute('width', g.W); x.setAttribute('height', g.H); }
   const LIGHT = { '#ef4444': '#ff7a7a', '#22c55e': '#5dff8f', '#3b82f6': '#6fa9ff', '#facc15': '#ffe34d', '#f97316': '#ffa05a', '#a855f7': '#c99bff', '#ec4899': '#ff7fbd' };
   let multiply = '', normal = '';
@@ -1609,6 +1632,7 @@ function annRender() {
     }
   }
   sv.innerHTML = multiply; sn.innerHTML = normal;
+  if (multiply) inkBuild(); else if (!$('#pgink').hidden) inkHide();
 }
 function annStart(e) {
   const zz = $('#esz'); if (zz) zz.hidden = true;
@@ -2620,7 +2644,7 @@ function openOwner(onclose) {
   { const dd = document.createElement('div'); dd.id = 'bpmdot'; dd.hidden = true; dd.setAttribute('role', 'button'); dd.setAttribute('aria-label', 'เปิด/ปิดไฟกระพริบจังหวะ'); dd.innerHTML = '<span></span><i></i>'; $('#stage').append(dd);
     for (const t of ['pointerdown', 'pointerup']) dd.addEventListener(t, e => e.stopPropagation());
     dd.addEventListener('click', e => { e.stopPropagation(); const song = curSong(); if (!song) return; if (DOT.off.has(song.id)) DOT.off.delete(song.id); else DOT.off.add(song.id); dotPaint(); }); }
-  sv.id = 'annsvg'; $('#inner').append(sv); { const sn = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sn.id = 'annsvgn'; $('#inner').append(sn); } $('#pg').addEventListener('load', () => { measureDark(); annRender(); }); buildEtb(); }
+  sv.id = 'annsvg'; $('#inner').append(sv); { const ink = document.createElement('img'); ink.id = 'pgink'; ink.alt = ''; ink.draggable = false; ink.hidden = true; $('#inner').append(ink); } { const sn = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sn.id = 'annsvgn'; $('#inner').append(sn); } $('#pg').addEventListener('load', () => { measureDark(); annRender(); }); buildEtb(); }
   wishLoad(); aliasLoad();
   applyTop(); loadState(); renderAll(); chromeArm(); ownerCheck().then(() => { licCheck(true); licSync().then(r => { if (r) licCheck(true); }); setTimeout(maybeWelcome, 700); setInterval(() => { if (document.visibilityState === 'visible') licSync().then(r => { if (r) licCheck(false); }); }, 10 * 60000); }); { let away = 0; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') away = Date.now(); else if (away && Date.now() - away > LIC.AWAY) { away = 0; licCheck(true); licSync().then(r => { if (r) licCheck(true); }); } else licCheck(false); }); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
