@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const nfc = s => String(s).normalize('NFC');
 const collator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
-const BUILD = 'sheet-2026-12-18-l';
+const BUILD = 'sheet-2026-12-18-m';
 /* quiet activity log: the last events are kept so we can see what happened before a freeze */
 const LOG = { a: [], prev: [], prevClean: true };
 try { LOG.prev = JSON.parse(localStorage.getItem('sheet:log') || '[]'); LOG.prevClean = localStorage.getItem('sheet:clean') !== '0'; localStorage.setItem('sheet:clean', '0'); } catch { /* storage blocked */ }
@@ -449,12 +449,17 @@ function sortable(root, o) {
     if (!st.active) { if (Math.hypot(e.clientX - st.x0, e.clientY - st.y0) > 10) { clearTimeout(st.timer); st = null; } return; }
     st.lastX = e.clientX; st.lastY = e.clientY;
     const dx = e.clientX - st.x0, dy = e.clientY - st.y0; st.moved = Math.max(st.moved || 0, Math.hypot(dx, dy));
-    if (o.axis === 'x') { st.clone.style.left = e.clientX - st.ox + 'px'; st.clone.style.top = st.r.top + Math.max(-90, Math.min(20, dy)) + 'px'; st.removing = !!o.onRemove && dy < -55; }
+    if (o.axis === 'x') { st.clone.style.left = e.clientX - st.ox + 'px'; st.clone.style.top = st.r.top + Math.max(-90, Math.min(20, dy)) + 'px'; st.removing = !!o.onRemove && dy < -(o.rmDy || 55); }
     else { st.clone.style.top = e.clientY - st.oy + 'px'; st.clone.style.left = st.r.left + 'px'; }
     st.clone.classList.toggle('rm', st.removing);
     const sibs = items().filter(x => x !== st.item); const p = o.axis === 'x' ? e.clientX : e.clientY;
     let target = null;
-    for (const s of sibs) { const b = s.getBoundingClientRect(); const mid = o.axis === 'x' ? b.left + b.width / 2 : b.top + b.height / 2; if (p < mid) { target = s; break; } }
+    for (const s of sibs) {
+      const b = s.getBoundingClientRect();
+      if (o.axis === 'x') { // two rows filled column by column: before = left of the chip, or inside its column and above its middle
+        if (e.clientX < b.left || (e.clientX <= b.right && e.clientY < b.top + b.height / 2)) { target = s; break; }
+      } else if (p < b.top + b.height / 2) { target = s; break; }
+    }
     if (!st.removing) { if (target) { if (st.item.nextElementSibling !== target) target.before(st.item); } else { const last = sibs[sibs.length - 1]; if (last && st.item.previousElementSibling !== last) last.after(st.item); } }
   });
   const end = () => {
@@ -2023,7 +2028,7 @@ function edgeTap(side) { // left/right edge: a double tap skips to the previous/
 })();
 // stop the browser from zooming the whole page when pinching on the iPad
 for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault());
-sortable($('#qwrap'), { axis: 'x', itemSel: '.qc[data-id]', hold: 450, onstart: () => $('#strip').classList.add('dragging'), onend: () => $('#strip').classList.remove('dragging'),
+sortable($('#qwrap'), { axis: 'x', itemSel: '.qc[data-id]', hold: 450, rmDy: 85, onstart: () => $('#strip').classList.add('dragging'), onend: () => $('#strip').classList.remove('dragging'),
   onDrop: ids => setQueueOrder(ids), onRemove: id => removeFromQueue(S.queue.indexOf(id)) });
 let heldChip = null;
 $('#tsets').addEventListener('pointerdown', e => { const c = e.target.closest('.tc[data-id]'); heldChip = c ? c.dataset.id : null; }, true);
