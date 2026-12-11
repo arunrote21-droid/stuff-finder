@@ -764,3 +764,10 @@ mark{background:#42330f;color:var(--warn);border-radius:3px;padding:0 1px}
 .qc.secstart{margin-left:0}
 .qbtn,.qplus{height:67px;align-self:center}
 .main{padding-bottom:3px}
+/* cards hug their text; one font size for number and title; text centred in the card */
+.tsets,.qwrap{justify-items:start}
+.qc,.tc{line-height:1.15}
+.qc{padding:0 8px;gap:5px}
+.qc i{font-size:inherit;opacity:.65}
+.qc.secstart::before{font-size:.72rem;line-height:1;padding:3px 5px;margin-right:1px}
+.tc{padding:0 10px}
